@@ -1,0 +1,29 @@
+# ===== 依赖与构建产物 =====
+**/node_modules/
+**/dist/
+**/tsconfig.tsbuildinfo
+**/src-tauri/target/
+**/src-tauri/gen/
+*.exe
+*.msi
+*.appx
+*.pdb
+*.dll
+*.lib
+*.exp
+
+# ===== 本机扫描与快照数据（含真实磁盘路径，禁止入库） =====
+**/server/snapshots/
+*.snapshot.json
+
+# ===== 编辑器 / 系统 / 日志 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.swp
+
+# ===== WorkBuddy 项目数据 =====
+.workbuddy/

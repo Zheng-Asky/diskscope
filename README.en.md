@@ -1,0 +1,159 @@
+# DiskScope · Visual Disk Space Analyzer
+
+[![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)](./CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4.svg)](./README.md)
+[![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%202%20%2B%20React-orange.svg)](./disk-scope)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.en.md)
+
+> **English** | [中文](./README.md)
+
+Running out of disk space again, with no idea where tens of gigabytes went?  
+**DiskScope exposes every byte in seconds with direct NTFS MFT reading, instant-to-grasp visualizations, and Everything-style search.**
+
+It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app built with Rust + Tauri 2. With administrator privileges it reads NTFS `$MFT` directly for second-level full-volume scans; cleanup **really moves files to the Recycle Bin (recoverable)** behind a strict path whitelist and system-directory protection.
+
+---
+
+## ✨ Why DiskScope
+
+| Capability | DiskScope 0.0.1 |
+|---|---|
+| **Scan speed** | Direct NTFS `$MFT` parsing (`FSCTL_GET_NTFS_VOLUME_DATA`, batched MFT records, USA fixup) — ~seconds for 410k files as admin; automatic graceful fallback to recursive traversal under standard privileges |
+| **UAC experience** | Launching **never prompts UAC**; clicking *Scan* silently checks privileges and requests elevation once only when needed, then resumes scanning automatically |
+| **Three visualizations** | Squarified Treemap (nested hierarchy), Block view, multi-color Sunburst; in-place hover highlight, no distracting native tooltips |
+| **Search** | Homegrown Everything-style query engine: `space=AND`, `\|=OR`, `!=NOT`, `< >` grouping, `*.png`, `path:`, `size:>10mb`, `size:10mb`, `dm:7days`, `ext:`, `parent:`, `infolder:`, `regex:`, `!.` and more; prebuilt index + exact match count (~17ms over 50k entries) |
+| **Connected UX** | Top bar, search panel, bottom list, all three views and detail inspector share one criteria/index; click a hit to locate, double-click a file to open with the system default app |
+| **Safe cleanup** | Right-click → cleanup list → risk grading → confirmation → `SHFileOperationW + FOF_ALLOWUNDO` (Recycle Bin); hard protection for system paths, automatic rescan afterward |
+| **Governance & dedupe** | Duplicate files via exact **SHA-256 content hashing**, large-file list, temp-file discovery, batch selection of files to keep |
+| **Reports & history** | HTML / CSV export, print-to-PDF; snapshot library, snapshot-to-snapshot diff, trend charts, daily/weekly/monthly scheduled scans |
+
+---
+
+## 🚀 Quick Start (Build from Source)
+
+**Requirements**: Windows 10/11 · Node.js 20+ · Rust (rustup 1.75+) · WebView2 (built into Windows 11)
+
+```bash
+# 1. Clone
+git clone https://github.com/Zheng-Asky/diskscope.git
+cd diskscope/disk-scope
+
+# 2. Install frontend dependencies
+npm install
+
+# 3. Dev mode (asInvoker, no UAC on launch)
+npm run tauri:dev
+
+# 4. Production build (outputs src-tauri/target/release/diskscope.exe)
+npm run tauri:build
+
+# 5. Search engine regression tests (59 assertions)
+npm run test:search
+```
+
+> Want to try the UI in a browser? Run `npm run dev:server` + `npm run dev` (Node scan prototype; demo mode never deletes real files).  
+> Both modes share one React frontend, switching between Tauri `invoke` and Node HTTP in `src/api.ts`.
+
+---
+
+## 🔍 Everything-Style Search Cheat Sheet
+
+```
+report 2026             space = AND (both terms in filename)
+*.png | *.jpg           | = OR; wildcards match whole filename by default
+!*.tmp                  ! = NOT
+<report | img> !bak     < > grouping
+"Program Files"         quoted phrase
+path:docs\              path match; trailing \ scopes to folder + descendants
+c:\Users\Alice\Program Files\   absolute folder scope
+d:                      drive scope (d:|e:)
+!.                      files/folders without an extension
+file: / folder:         files only / folders only
+size:>10mb              larger than 10 MiB
+size:10mb               exactly 10 MiB
+size:1mb..10mb          size range
+ext:png;jpg             multiple extensions
+dm:7days / dm:today     modified in last 7 days / today
+parent:c:\windows       direct parent folder
+infolder:c:\windows     folder and all descendants
+case: / wfn: / nowfn: / ww: / regex:   modifiers
+```
+
+The search panel validates syntax live: on error it shows a clear message and stops searching instead of returning misleading results.
+
+---
+
+## 🏗 Architecture
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  React 18 + TypeScript + Vite  (disk-scope/src)              │
+│  Treemap / BlockView / Sunburst · Search engine · Reporting  │
+└──────────────────────────┬───────────────────────────────────┘
+                           │ src/api.ts (Tauri invoke / Node HTTP)
+┌──────────────────────────▼───────────────────────────────────┐
+│  Rust core  (disk-scope/src-tauri/src)                       │
+│  engine/mft.rs    NTFS $MFT direct read + USA fixup          │
+│  engine/walker.rs standard-privilege recursive fallback      │
+│  commands.rs      scan / snapshots / diff / cleanup / hash   │
+│  cleanup.rs       Recycle Bin deletion + path whitelist      │
+└──────────────────────────────────────────────────────────────┘
+```
+
+The original design research & tool comparison is in [磁盘可视化管理工具-调研与设计方案.md](./磁盘可视化管理工具-调研与设计方案.md) (Chinese).
+
+---
+
+## 🗺 Roadmap
+
+- **v0.0.1 (current)**: MFT fast scan, three views, Everything-style search, Recycle Bin cleanup, SHA-256 dedupe, report center, snapshots / trends / scheduling
+- **v0.1.0**: Drag-and-drop folder scan, EFU/JSON export, i18n (en / zh-CN / zh-TW), full keyboard shortcuts, light theme
+- **v0.2.0**: Cross-platform scanner backends (macOS / Linux), space-over-time machine, folder rule engine
+- **v1.0.0**: Pluggable views & report templates, stable plugin API, complete automated test matrix
+
+---
+
+## 🤝 Build DiskScope With Us
+
+This is **v0.0.1 — the very first release**. There is plenty left to shape. Whether you write Rust systems code, craft React UIs, design interfaces, or simply have a "this felt awkward when I used it" note — **you are welcome here** 🌱
+
+### Good First Issues
+
+| Area | Great for | Where to start |
+|---|---|---|
+| 🌍 i18n | Frontend / translators | Extract UI strings; add `en` / `zh-CN` / `zh-TW` locale packs |
+| 🎨 Visual & UX | UI/UX / CSS | Light theme, view transitions, keyboard navigation & a11y |
+| ⚡ Search syntax | Algorithms / TS | Add `dupe:`, `child:`, `attributes:`, fuzzy matching, hit highlighting |
+| 🧩 Export formats | Full-stack | JSON / EFU / Markdown report exporters |
+| 🛡 Cleanup safety | Rust | Expand critical-path protection rules and risk-grading tests |
+| 🧪 Test coverage | QA / testing | Rust engine unit tests & fixture-based integration tests, CI setup |
+| 📱 Cross-platform | Rust | Abstract a `Scanner` trait, explore macOS / Linux backends |
+| 📖 Docs & showcases | Writers / advocates | Tutorials, troubleshooting guides, demos, translated READMEs |
+
+### Your First PR in Three Steps
+
+```bash
+git fork https://github.com/Zheng-Asky/diskscope
+git clone https://github.com/<your-username>/diskscope.git
+cd diskscope/disk-scope && npm install
+git checkout -b feat/your-idea
+# edit code → npm run test:search → npm run build
+git commit -m "feat: short description"
+git push origin feat/your-idea
+```
+
+Then open a Pull Request on GitHub. See the [Contributing Guide (English)](./CONTRIBUTING.en.md), [贡献指南（中文）](./CONTRIBUTING.md), and [Code of Conduct](./CODE_OF_CONDUCT.md).
+
+> 💬 Have an idea but not ready to code? Open an **Issue** with `discussion` or `good first issue` and let's talk.  
+> ⭐ If DiskScope is useful to you, a Star is the best encouragement — and helps others find it too.
+
+---
+
+## 📄 License
+
+**[MIT License](./LICENSE)** — free to use, modify and distribute, including commercial use; the only requirement is preserving the copyright notice and license text. By contributing, you agree to license your contribution under MIT.
+
+---
+
+*DiskScope · Every gigabyte accounted for · Built with Rust, Tauri & React.*

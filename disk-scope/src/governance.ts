@@ -1,0 +1,68 @@
+import type { FileNode, FileCategory, ScanResult } from './types'
+import { CATEGORY_COLOR_INDEX } from './types'
+
+// 临时/缓存文件规则库
+const TEMP_EXTS = new Set(['tmp', 'temp', 'log', 'cache', 'bak', 'old', 'swp', 'swo', 'dmp', 'etl', 'gid', 'part', 'crdownload'])
+const TEMP_NAMES = [/^~ \$/, /^~\$/, /^thumbs\.db$/i, /^desktop\.ini$/i, /^\.DS_Store$/i, /^npm-debug\.log$/i]
+const TEMP_PATH_PARTS = ['\\temp\\', '\\tmp\\', '\\cache\\', '\\appdata\\local\\temp\\', '\\recycle.bin\\', '\\.cache\\', '\\node_modules\\.cache\\']
+
+export interface TempFile {
+  node: FileNode
+  reason: string
+}
+
+function isTemp(n: FileNode): string | null {
+  if (n.type !== 'file') return null
+  const name = n.name.toLowerCase()
+  const path = n.path.toLowerCase()
+  const ext = name.includes('.') ? name.split('.').pop()! : ''
+  if (TEMP_EXTS.has(ext)) return `扩展名 .${ext}`
+  if (TEMP_NAMES.some((r) => r.test(n.name))) return '临时文件名'
+  if (TEMP_PATH_PARTS.some((p) => path.includes(p))) return '位于临时/缓存目录'
+  return null
+}
+
+// 遍历整棵树收集临时文件
+export function collectTempFiles(root: FileNode): TempFile[] {
+  const out: TempFile[] = []
+  const visit = (n: FileNode) => {
+    const reason = isTemp(n)
+    if (reason) out.push({ node: n, reason })
+    if (n.children) n.children.forEach(visit)
+  }
+  visit(root)
+  return out.sort((a, b) => b.node.total - a.node.total)
+}
+
+// 大文件清单（Top N，来自扫描统计，可定位）
+export interface BigFile {
+  path: string
+  name: string
+  size: number
+  category: FileCategory
+  mtime: number
+  colorIndex: number
+}
+
+export function collectBigFiles(result: ScanResult, minBytes = 10 * 1024 * 1024): BigFile[] {
+  return result.topFiles
+    .filter((f) => f.size >= minBytes)
+    .map((f) => ({ ...f, colorIndex: CATEGORY_COLOR_INDEX[f.category] }))
+    .sort((a, b) => b.size - a.size)
+}
+
+// 重复文件组：每组选择保留项后返回待清理路径
+export function duplicateCleanupPaths(
+  groups: { hash: string; size: number; files: string[] }[],
+  keep: Record<string, string>, // group hash -> 保留的文件路径
+): { paths: string[]; bytes: number } {
+  const paths: string[] = []
+  let bytes = 0
+  for (const g of groups) {
+    const keeper = keep[g.hash]
+    for (const f of g.files) {
+      if (f !== keeper) { paths.push(f); bytes += g.size }
+    }
+  }
+  return { paths, bytes }
+}

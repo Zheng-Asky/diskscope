@@ -1,0 +1,100 @@
+pub mod mft;
+pub mod walker;
+
+use crate::models::*;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+fn drive_root(drive: &str) -> String {
+    let d = drive.trim_end_matches('\\');
+    if d.ends_with(':') { format!("{}\\", d) } else { format!("{}:", d) }
+}
+
+/// 扫描总入口：优先 MFT 直读，失败自动降级到递归遍历
+pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize) -> ScanResult {
+    let drive = drive_root(drive);
+    let mft_result = mft::scan_mft(&drive, max_files);
+
+    match mft_result {
+        Ok((root, top_files, file_count, dir_count, engine_label)) => {
+            // MFT 成功：类型统计从树重算
+            fn collect(n: &FileNode, m: &mut std::collections::HashMap<FileCategory, (u64, u64)>) {
+                if n.node_type == "file" {
+                    let e = m.entry(n.category).or_insert((0, 0));
+                    e.0 += n.size; e.1 += 1;
+                }
+                if let Some(ref kids) = n.children { for c in kids { collect(c, m) } }
+            }
+            let mut map = std::collections::HashMap::new();
+            collect(&root, &mut map);
+            let type_stats: Vec<TypeStat> = map.into_iter()
+                .map(|(category, (bytes, count))| TypeStat { category, bytes, count })
+                .collect();
+            let mut type_stats = type_stats;
+            type_stats.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+
+            ScanResult {
+                meta: ScanMeta {
+                    drive: drive.clone(), scanned_at: now_ms(), duration_ms: 0,
+                    file_count, dir_count, total_bytes: root.total, truncated: false,
+                    skipped: Vec::new(), engine: engine_label,
+                },
+                root, type_stats, top_files, duplicate_groups: Vec::new(),
+            }
+        }
+        Err(_mft_err) => {
+            // 降级：递归遍历
+            let (root, top_files, duplicate_groups, ctx, duration) =
+                walker::scan_walk(&drive, max_depth, max_files, max_children);
+            let type_stats = walker::take_type_stats(&ctx);
+            ScanResult {
+                meta: ScanMeta {
+                    drive: drive.clone(), scanned_at: now_ms(), duration_ms: duration,
+                    file_count: ctx.file_count, dir_count: ctx.dir_count,
+                    total_bytes: ctx.total_bytes, truncated: ctx.truncated,
+                    skipped: ctx.skipped.clone(),
+                    engine: "递归遍历(降级)".into(),
+                },
+                root, type_stats, top_files, duplicate_groups,
+            }
+        }
+    }
+}
+
+pub fn list_drives() -> Vec<DriveInfo> {
+    let mut out = Vec::new();
+    for c in b'A'..=b'Z' {
+        let letter = c as char;
+        let root = format!("{}:\\", letter);
+        let path = std::path::Path::new(&root);
+        if !path.exists() { continue }
+        let (total, free) = get_disk_space(&root).unwrap_or((0, 0));
+        if total == 0 { continue }
+        out.push(DriveInfo {
+            name: format!("{}:", letter),
+            label: format!("{} 盘", letter),
+            total, free,
+        });
+    }
+    out
+}
+
+#[cfg(windows)]
+fn get_disk_space(path: &str) -> Option<(u64, u64)> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::core::PCWSTR;
+    let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut free_bytes = 0u64;
+    let mut total_bytes = 0u64;
+    let mut total_free = 0u64;
+    unsafe {
+        GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free_bytes), Some(&mut total_bytes), Some(&mut total_free))
+    }.ok()?;
+    Some((total_bytes, free_bytes))
+}
+
+#[cfg(not(windows))]
+fn get_disk_space(_path: &str) -> Option<(u64, u64)> { None }

@@ -1,0 +1,33 @@
+{
+  "name": "diskscope",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "DiskScope - fast, auditable disk space analyzer (Windows prototype)",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:server": "node server/scan-server.cjs",
+    "build": "tsc -b && vite build",
+    "test:search": "node tests/search.test.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "electron": "electron .",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.2.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

@@ -1,0 +1,168 @@
+//! 递归遍历降级引擎（MFT 不可用时使用）
+//! 对齐 Node 原型逻辑：目录遍历、类型聚合、Top N、重复文件预筛
+use crate::models::{FileCategory, FileNode, TopFile};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+const EXCLUDE: &[&str] = &[
+    "$recycle.bin", "system volume information", "node_modules", ".git",
+    ".svn", "__pycache__", ".cache", "thumbs.db", "desktop.ini",
+];
+
+pub struct Ctx {
+    pub(crate) nodes: usize,
+    pub(crate) dir_count: u64,
+    pub(crate) file_count: u64,
+    pub(crate) total_bytes: u64,
+    pub(crate) truncated: bool,
+    pub(crate) skipped: Vec<String>,
+    pub(crate) type_stats: HashMap<FileCategory, (u64, u64)>,
+    pub(crate) top_files: Vec<TopFile>,
+    pub(crate) by_size: HashMap<u64, Vec<(String, String)>>,
+}
+
+fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: usize) -> Option<FileNode> {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) => {
+            if ctx.skipped.len() < 200 {
+                ctx.skipped.push(format!("{} ({})", dir.display(), e));
+            }
+            return None;
+        }
+    };
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| dir.to_string_lossy().into_owned());
+    let path_str = dir.to_string_lossy().into_owned();
+    let mut node = FileNode {
+        id: path_str.clone(), name, path: path_str, node_type: "dir".into(),
+        size: 0, total: 0, file_count: 0, mtime: 0, category: FileCategory::Other,
+        children: Some(Vec::new()),
+    };
+    ctx.dir_count += 1;
+
+    for entry in entries.flatten() {
+        if ctx.nodes >= max_files { ctx.truncated = true; break }
+        let fname = entry.file_name().to_string_lossy().into_owned();
+        let lower = fname.to_lowercase();
+        if EXCLUDE.contains(&lower.as_str()) { continue }
+        let full = entry.path();
+        ctx.nodes += 1;
+
+        let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
+        if ft.is_dir() {
+            if depth + 1 > max_depth { ctx.truncated = true; continue }
+            if let Some(child) = walk(&full, depth + 1, ctx, max_depth, max_files) {
+                node.total += child.total;
+                node.file_count += child.file_count;
+                node.mtime = node.mtime.max(child.mtime);
+                node.children.as_mut().unwrap().push(child);
+            }
+        } else if ft.is_file() {
+            let meta = match entry.metadata() { Ok(m) => m, Err(_) => continue };
+            let size = meta.len();
+            let ext = full.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+            let cat = FileCategory::from_ext(&ext);
+            let mtime = meta.modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let fpath = full.to_string_lossy().into_owned();
+            node.total += size;
+            node.file_count += 1;
+            node.mtime = node.mtime.max(mtime);
+            node.children.as_mut().unwrap().push(FileNode {
+                id: fpath.clone(), name: fname.clone(), path: fpath.clone(),
+                node_type: "file".into(), size, total: size, file_count: 1,
+                mtime, category: cat, children: None,
+            });
+            ctx.file_count += 1;
+            ctx.total_bytes += size;
+
+            let s = ctx.type_stats.entry(cat).or_insert((0, 0));
+            s.0 += size; s.1 += 1;
+
+            if size >= 50 * 1024 * 1024 {
+                ctx.top_files.push(TopFile {
+                    path: fpath.clone(), name: fname.clone(), size,
+                    category: cat, mtime,
+                });
+            }
+            if size >= 1024 * 1024 {
+                ctx.by_size.entry(size).or_default().push((fname, fpath));
+            }
+        }
+    }
+    Some(node)
+}
+
+fn prune(node: &mut FileNode, max_children: usize) {
+    if let Some(ref mut kids) = node.children {
+        if kids.is_empty() { return }
+        kids.sort_by(|a, b| b.total.cmp(&a.total));
+        if kids.len() > max_children {
+            let rest: Vec<FileNode> = kids.split_off(max_children);
+            let total: u64 = rest.iter().map(|c| c.total).sum();
+            let fc: u64 = rest.iter().map(|c| c.file_count).sum();
+            let n = rest.len();
+            kids.push(FileNode {
+                id: format!("{}::__others__", node.path), name: format!("其他 {} 项", n),
+                path: node.path.clone(), node_type: "dir".into(), size: 0, total,
+                file_count: fc, mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
+            });
+        }
+        for c in kids.iter_mut() { prune(c, max_children) }
+    }
+}
+
+pub fn scan_walk(root_path: &str, max_depth: usize, max_files: usize, max_children: usize)
+    -> (FileNode, Vec<TopFile>, Vec<crate::models::DuplicateGroup>, Ctx, u64)
+{
+    let started = Instant::now();
+    let mut ctx = Ctx {
+        nodes: 0, dir_count: 0, file_count: 0, total_bytes: 0, truncated: false,
+        skipped: Vec::new(), type_stats: HashMap::new(), top_files: Vec::new(),
+        by_size: HashMap::new(),
+    };
+    let mut root = walk(Path::new(root_path), 0, &mut ctx, max_depth, max_files)
+        .unwrap_or_else(|| FileNode {
+            id: root_path.into(), name: root_path.into(), path: root_path.into(),
+            node_type: "dir".into(), size: 0, total: 0, file_count: 0, mtime: 0,
+            category: FileCategory::Other, children: Some(Vec::new()),
+        });
+    prune(&mut root, max_children);
+    ctx.top_files.sort_by(|a, b| b.size.cmp(&a.size));
+    ctx.top_files.truncate(100);
+
+    let mut dups = Vec::new();
+    for (size, items) in &ctx.by_size {
+        if *size < 1024 * 1024 || items.len() < 2 { continue }
+        let mut by_name: HashMap<&str, Vec<String>> = HashMap::new();
+        for (name, path) in items {
+            by_name.entry(name.as_str()).or_default().push(path.clone());
+        }
+        for (name, files) in by_name {
+            if files.len() >= 2 {
+                dups.push(crate::models::DuplicateGroup {
+                    hash: format!("{}:{}", size, name), size: *size, files,
+                });
+            }
+        }
+    }
+    dups.sort_by(|a, b| (b.size * (b.files.len() as u64 - 1)).cmp(&(a.size * (a.files.len() as u64 - 1))));
+    dups.truncate(50);
+
+    let duration = started.elapsed().as_millis() as u64;
+    (root, ctx.top_files.clone(), dups, ctx, duration)
+}
+
+pub fn take_type_stats(ctx: &Ctx) -> Vec<crate::models::TypeStat> {
+    let mut v: Vec<crate::models::TypeStat> = ctx.type_stats.iter()
+        .map(|(cat, (bytes, count))| crate::models::TypeStat { category: *cat, bytes: *bytes, count: *count })
+        .collect();
+    v.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    v
+}

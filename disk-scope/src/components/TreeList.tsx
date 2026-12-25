@@ -1,0 +1,71 @@
+import { useMemo, useState } from 'react'
+import type { FileNode } from '../types'
+import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
+import { compileCriteria, makeIndexEntry, type SearchCriteria } from '../search'
+
+interface Props {
+  node: FileNode
+  onSelect: (n: FileNode) => void
+  onDrill: (n: FileNode) => void
+  selectedId?: string
+  filterCategory?: string | null
+  criteria?: SearchCriteria
+  onCleanup?: (n: FileNode) => void
+}
+
+export default function TreeList({ node, onSelect, onDrill, selectedId, filterCategory, criteria, onCleanup }: Props) {
+  const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const matcher = useMemo(() => criteria ? compileCriteria(criteria) : null, [criteria])
+
+  const rows = useMemo(() => {
+    let list = [...(node.children || [])]
+    if (filterCategory) list = list.filter((n) => n.category === filterCategory)
+    if (matcher && !matcher.error) {
+      list = list.filter((n) => matcher.test(makeIndexEntry(n)))
+    }
+    return list.sort((a, b) => b.total - a.total)
+  }, [node, filterCategory, matcher])
+
+  return (
+    <div className="tree-list" onMouseLeave={() => setHover(null)}>
+      <div className="tree-head">
+        <span>名称</span><span>大小</span><span>文件数</span><span>修改时间</span>
+      </div>
+      <div className="tree-body">
+        {rows.length === 0 && <div className="empty-row">没有匹配项</div>}
+        {rows.map((n) => {
+          const idx = CATEGORY_COLOR_INDEX[n.category]
+          return (
+            <div
+              key={n.id}
+              className={`tree-row ${selectedId === n.id ? 'selected' : ''}`}
+              onClick={() => onSelect(n)}
+              onDoubleClick={() => onDrill(n)}
+              onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}
+              onMouseEnter={(e) => setHover({ node: n, x: e.clientX, y: e.clientY })}
+              onMouseMove={(e) => setHover((h) => h && h.node.id === n.id ? { node: n, x: e.clientX, y: e.clientY } : h)}
+            >
+              <span className="tree-name">
+                <i className={`dot c-series-${idx}`} />
+                {n.type === 'dir' ? <span className="dir-icon">▸</span> : null}
+                {n.name}
+              </span>
+              <span className="tree-num">{formatBytes(n.total)}</span>
+              <span className="tree-num">{n.fileCount.toLocaleString()}</span>
+              <span className="tree-date">{formatDate(n.mtime)}</span>
+            </div>
+          )
+        })}
+      </div>
+      {hover && (
+        <div className="float-tip" style={{
+          left: Math.min(hover.x + 14, window.innerWidth - 210),
+          top: Math.max(12, hover.y - 12),
+        }}>
+          <div className="float-tip-name">{hover.node.name}</div>
+          <div className="float-tip-sub">{hover.node.path} · {formatBytes(hover.node.total)}</div>
+        </div>
+      )}
+    </div>
+  )
+}

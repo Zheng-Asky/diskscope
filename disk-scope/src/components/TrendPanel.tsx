@@ -1,0 +1,175 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { Snapshot } from '../types'
+import { formatBytes, formatDate } from '../types'
+
+interface Props {
+  snapshots: Snapshot[]
+  onClose: () => void
+  onLoad: (id: string) => void
+}
+
+interface Point { snap: Snapshot; bytes: number; files: number; time: number }
+
+function polyline(points: { x: number; y: number }[]): string {
+  return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
+}
+
+export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null)
+
+  const points = useMemo<Point[]>(() => snapshots
+    .filter((s) => s.result?.meta)
+    .map((s) => ({ snap: s, bytes: s.result.meta.totalBytes, files: s.result.meta.fileCount, time: s.createdAt }))
+    .sort((a, b) => a.time - b.time), [snapshots])
+
+  // 有数据时默认选中最新点，详情条一直显示（用户点选后不再自动改）
+  useEffect(() => {
+    if (selectedIdx === null && points.length > 0) setSelectedIdx(points.length - 1)
+  }, [points, selectedIdx])
+
+  // Esc 关闭
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  // 快照数变化时，选中项越界则复位到最后一个
+  useEffect(() => {
+    if (selectedIdx !== null && selectedIdx >= points.length) setSelectedIdx(points.length ? points.length - 1 : null)
+  }, [points.length, selectedIdx])
+
+  const W = 720, H = 260, PAD = 48
+  const chart = useMemo(() => {
+    if (points.length < 2) return null
+    const maxB = Math.max(...points.map((p) => p.bytes), 1)
+    const minB = Math.min(...points.map((p) => p.bytes))
+    const range = Math.max(maxB - minB, 1)
+    const tMin = points[0].time, tMax = points[points.length - 1].time
+    const tRange = Math.max(tMax - tMin, 1)
+    const xy = points.map((p) => ({
+      x: PAD + ((p.time - tMin) / tRange) * (W - PAD * 2),
+      y: PAD + (1 - (p.bytes - minB) / range) * (H - PAD * 2),
+    }))
+    return { xy, path: polyline(xy), maxB, minB }
+  }, [points])
+
+  // 相邻快照变化
+  const changes = useMemo(() => {
+    const out: { from: Snapshot; to: Snapshot; delta: number; fileDelta: number; idx: number }[] = []
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i]
+      out.push({ from: a.snap, to: b.snap, delta: b.bytes - a.bytes, fileDelta: b.files - a.files, idx: i })
+    }
+    return out.reverse()
+  }, [points])
+
+  // 增长最快目录（最新 vs 最早快照，按 path 的 total 对比）
+  const topGrowth = useMemo(() => {
+    if (points.length < 2) return []
+    const flatten = (n: { path: string; total: number; children?: unknown[] }): Map<string, number> => {
+      const m = new Map<string, number>()
+      const walk = (x: { path: string; total: number; children?: unknown[] }) => {
+        m.set(x.path, x.total)
+        if (x.children) for (const c of x.children as { path: string; total: number; children?: unknown[] }[]) walk(c)
+      }
+      walk(n); return m
+    }
+    const first = flatten(points[0].snap.result.root as never)
+    const last = flatten(points[points.length - 1].snap.result.root as never)
+    const rows: { path: string; delta: number }[] = []
+    for (const [p, v] of last) {
+      const d = v - (first.get(p) || 0)
+      if (d > 0) rows.push({ path: p, delta: d })
+    }
+    return rows.sort((a, b) => b.delta - a.delta).slice(0, 8)
+  }, [points])
+
+  const selected = selectedIdx !== null ? points[selectedIdx] : null
+
+  return (
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
+        <div className="gov-head">
+          <h3>趋势分析</h3>
+          <span className="trend-sub">{points.length} 个快照 · 点击图中圆点或列表行查看明细</span>
+          <button className="btn-icon" onClick={onClose} title="关闭 (Esc)">×</button>
+        </div>
+
+        {points.length < 2 ? (
+          <div className="gov-empty" style={{ padding: 60 }}>
+            <div style={{ marginBottom: 16 }}>至少需要 2 个快照才能看趋势。请先扫描并「保存快照」多次。</div>
+            <button className="btn primary" onClick={onClose}>知道了，去扫描</button>
+          </div>
+        ) : (
+          <>
+            <div className="trend-chart-wrap">
+              <svg viewBox={`0 0 ${W} ${H}`} className="trend-svg" role="img" aria-label="磁盘占用趋势图">
+                {[0, 1, 2, 3].map((i) => {
+                  const y = PAD + (i / 3) * (H - PAD * 2)
+                  const v = chart!.maxB - (i / 3) * (chart!.maxB - chart!.minB)
+                  return <g key={i}>
+                    <line x1={PAD} y1={y} x2={W - PAD} y2={y} className="trend-grid" />
+                    <text x={PAD - 8} y={y + 4} textAnchor="end" className="trend-axis">{formatBytes(v)}</text>
+                  </g>
+                })}
+                <path d={chart!.path} className="trend-line" />
+                {chart!.xy.map((p, i) => (
+                  <g key={i}>
+                    <circle cx={p.x} cy={p.y} r={selectedIdx === i ? 7 : 4}
+                      className={`trend-dot${selectedIdx === i ? ' selected' : ''}`} />
+                    {/* 透明大热区，方便点选 */}
+                    <circle cx={p.x} cy={p.y} r={14} className="trend-hit"
+                      onClick={() => setSelectedIdx(i)} />
+                  </g>
+                ))}
+              </svg>
+            </div>
+
+            {selected && (
+              <div className="trend-selected">
+                <div className="trend-sel-main">
+                  <b>{selected.snap.name}</b>
+                  <span>{formatDate(selected.time)}</span>
+                  <span>{formatBytes(selected.bytes)}</span>
+                  <span>{selected.files.toLocaleString()} 文件</span>
+                </div>
+                <button className="btn btn-sm primary" onClick={() => onLoad(selected.snap.id)}>载入此快照</button>
+              </div>
+            )}
+
+            <h4 className="trend-h4">相邻快照变化</h4>
+            <div className="trend-list">
+              {changes.map((c) => (
+                <div key={c.to.id}
+                  className={`trend-row clickable${selectedIdx === c.idx ? ' active' : ''}`}
+                  onClick={() => setSelectedIdx(c.idx)}>
+                  <span className="trend-date">{formatDate(c.to.createdAt)}</span>
+                  <span className={c.delta > 0 ? 'trend-up' : c.delta < 0 ? 'trend-down' : ''}>
+                    {c.delta > 0 ? '+' : ''}{formatBytes(c.delta)}
+                  </span>
+                  <span className="trend-files">{c.fileDelta > 0 ? '+' : ''}{c.fileDelta.toLocaleString()} 文件</span>
+                  <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); onLoad(c.to.id) }}>载入</button>
+                </div>
+              ))}
+            </div>
+
+            {topGrowth.length > 0 && (
+              <>
+                <h4 className="trend-h4">增长最快的目录</h4>
+                <div className="trend-list">
+                  {topGrowth.map((r) => (
+                    <div key={r.path} className="trend-row">
+                      <span className="trend-path" title={r.path}>{r.path}</span>
+                      <span className="trend-up">+{formatBytes(r.delta)}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

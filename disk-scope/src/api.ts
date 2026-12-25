@@ -1,0 +1,144 @@
+import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, HashResult, ScheduleConfig } from './types'
+
+// 双模式：Tauri 桌面版走 IPC invoke，浏览器开发模式走 HTTP
+const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke: tauriInvoke } = await import('@tauri-apps/api/core')
+  return tauriInvoke<T>(cmd, args)
+}
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  })
+  const data = await res.json()
+  if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`)
+  return data as T
+}
+
+export const api = {
+  health: () => isTauri()
+    ? invoke<{ ok: boolean; version: string; engine: string }>('health')
+    : req<{ ok: boolean; version: string; engine: string }>('/api/health'),
+
+  drives: async () => {
+    if (isTauri()) return { drives: await invoke<DriveInfo[]>('list_drives') }
+    return req<{ drives: DriveInfo[] }>('/api/drives')
+  },
+
+  scan: (drive: string, opts?: Record<string, number>) => {
+    if (isTauri()) return invoke<ScanResult>('scan_drive', { drive, ...opts })
+    return req<ScanResult>('/api/scan', { method: 'POST', body: JSON.stringify({ drive, ...opts }) })
+  },
+
+  snapshots: async () => {
+    if (isTauri()) return { snapshots: await invoke<Snapshot[]>('list_snapshots') }
+    return req<{ snapshots: Snapshot[] }>('/api/snapshots')
+  },
+
+  saveSnapshot: async (name: string, result: ScanResult) => {
+    if (isTauri()) return { ok: true, id: await invoke<string>('save_snapshot', { name, result }) }
+    return req<{ ok: boolean; id: string }>('/api/snapshots', {
+      method: 'POST', body: JSON.stringify({ name, result }),
+    })
+  },
+
+  loadSnapshot: (id: string) => {
+    if (isTauri()) return invoke<Snapshot>('load_snapshot', { id })
+    return req<Snapshot>('/api/snapshots/load', { method: 'POST', body: JSON.stringify({ id }) })
+  },
+  deleteSnapshot: async (id: string): Promise<boolean> => {
+    if (isTauri()) return invoke<boolean>('delete_snapshot', { id })
+    const r = await req<{ ok: boolean; deleted: boolean }>('/api/snapshots/delete', {
+      method: 'POST', body: JSON.stringify({ id }),
+    })
+    return r.deleted
+  },
+
+  diff: async (a: string, opts?: { current?: ScanResult; b?: string }) => {
+    if (isTauri()) {
+      if (opts?.b) return { entries: await invoke<DiffEntry[]>('compare_snapshots', { a, b: opts.b }) }
+      return { entries: await invoke<DiffEntry[]>('compare_snapshot', { a, current: opts?.current }) }
+    }
+    return req<{ entries: DiffEntry[] }>('/api/diff', {
+      method: 'POST', body: JSON.stringify({ a, result: opts?.current, b: opts?.b }),
+    })
+  },
+
+  cleanup: async (paths: string[]): Promise<CleanupResult> => {
+    if (isTauri()) {
+      return invoke<CleanupResult>('cleanup_files', { paths })
+    }
+    // 浏览器模式：演示，不真实删除
+    const res = await req<{ ok: boolean; message: string }>('/api/cleanup', {
+      method: 'POST', body: JSON.stringify({ paths, bytes: 0 }),
+    })
+    return {
+      ok: true, succeeded: paths.length, failed: 0, freedBytes: 0,
+      items: paths.map((p) => ({ path: p, ok: true, message: res.message })),
+      toRecycleBin: false,
+    }
+  },
+
+  openFile: async (path: string): Promise<void> => {
+    if (isTauri()) return invoke<void>('open_file', { path })
+    throw new Error('浏览器预览模式无法打开本地文件，请使用 DiskScope.exe 桌面版')
+  },
+
+  checkRisk: async (path: string): Promise<'safe' | 'protected'> => {
+    if (isTauri()) {
+      const r = await invoke<string>('check_risk', { path })
+      return r === 'protected' ? 'protected' : 'safe'
+    }
+    // 浏览器模式前端简易判断
+    const lower = path.toLowerCase()
+    const guards = ['c:\\windows', 'c:\\program files', 'c:\\programdata', 'c:\\users', 'c:\\$recycle.bin']
+    return guards.some((g) => lower === g || lower.startsWith(g + '\\')) ? 'protected' : 'safe'
+  },
+
+  isAdmin: async (): Promise<boolean> => {
+    if (isTauri()) return invoke<boolean>('is_admin')
+    return false
+  },
+
+  getPendingScan: async (): Promise<string | null> => {
+    if (isTauri()) return invoke<string | null>('get_pending_scan')
+    return null
+  },
+
+  restartAsAdmin: async (drive: string): Promise<void> => {
+    if (isTauri()) return invoke<void>('restart_as_admin', { drive })
+    throw new Error('浏览器模式不支持提权')
+  },
+
+  htmlReport: async (result: ScanResult, diff?: DiffEntry[]): Promise<string> => {
+    if (isTauri()) return invoke<string>('generate_html_report', { result, diff })
+    const { generateHtmlReport } = await import('./report')
+    return generateHtmlReport(result, diff)
+  },
+
+  csvReport: async (result: ScanResult): Promise<string> => {
+    if (isTauri()) return invoke<string>('generate_csv_report', { result })
+    const { generateCsvReport } = await import('./report')
+    return generateCsvReport(result)
+  },
+
+  hashDuplicates: async (candidates: { hash: string; size: number; files: string[] }[]): Promise<HashResult> => {
+    if (isTauri()) return invoke<HashResult>('hash_duplicates', { candidates })
+    return req<HashResult>('/api/hash-duplicates', {
+      method: 'POST', body: JSON.stringify({ candidates }),
+    })
+  },
+
+  configureSchedule: async (config: ScheduleConfig): Promise<boolean> => {
+    if (isTauri()) return invoke<boolean>('configure_schedule', { config })
+    return config.enabled // 浏览器模式仅前端模拟
+  },
+
+  scheduleStatus: async (): Promise<boolean> => {
+    if (isTauri()) return invoke<boolean>('schedule_status')
+    return false
+  },
+}

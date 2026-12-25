@@ -1,0 +1,150 @@
+import { useMemo, useState } from 'react'
+import type { FileNode } from '../types'
+import { formatBytes } from '../types'
+
+interface Props {
+  root: FileNode
+  onSelect: (n: FileNode) => void
+  onDrill: (n: FileNode) => void
+  selectedId?: string
+  onCleanup?: (n: FileNode) => void
+}
+
+interface Arc { node: FileNode; start: number; end: number; depth: number; hue: number }
+
+function polar(cx: number, cy: number, r: number, angle: number) {
+  const a = angle - Math.PI / 2
+  return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }
+}
+
+function arcPath(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number) {
+  const p0 = polar(cx, cy, r1, a0)
+  const p1 = polar(cx, cy, r1, a1)
+  const p2 = polar(cx, cy, r0, a1)
+  const p3 = polar(cx, cy, r0, a0)
+  const large = a1 - a0 > Math.PI ? 1 : 0
+  return `M ${p0.x} ${p0.y} A ${r1} ${r1} 0 ${large} 1 ${p1.x} ${p1.y} L ${p2.x} ${p2.y} A ${r0} ${r0} 0 ${large} 0 ${p3.x} ${p3.y} Z`
+}
+
+// 高区分度的色相环（黄金角分布，相邻文件夹颜色差异大）
+const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130, 5, 255]
+
+export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanup }: Props) {
+  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null)
+  const W = 560, H = 560, cx = W / 2, cy = H / 2
+  const maxDepth = 3
+  const ring = 78
+
+  const arcs = useMemo(() => {
+    const out: Arc[] = []
+    const kids = (root.children || []).filter((n) => n.total > 0).sort((a, b) => b.total - a.total).slice(0, 40)
+
+    const build = (node: FileNode, start: number, end: number, depth: number, hue: number) => {
+      if (depth > maxDepth || end - start < 0.006) return
+      const sub = (node.children || []).filter((n) => n.total > 0).sort((a, b) => b.total - a.total).slice(0, 40)
+      let cursor = start
+      const span = end - start
+      for (const k of sub) {
+        const next = cursor + (k.total / (node.total || 1)) * span
+        out.push({ node: k, start: cursor, end: next, depth, hue })
+        build(k, cursor, next, depth + 1, hue)
+        cursor = next
+      }
+    }
+
+    let cursor = 0
+    kids.forEach((k, i) => {
+      const next = cursor + (k.total / (root.total || 1)) * Math.PI * 2
+      const hue = HUES[i % HUES.length]
+      out.push({ node: k, start: cursor, end: next, depth: 0, hue })
+      build(k, cursor, next, 1, hue)
+      cursor = next
+    })
+    return out
+  }, [root])
+
+  const activeId = hoverId || selectedId
+  const hovered = hoverId ? arcs.find((a) => a.node.id === hoverId) : null
+  const centerNode = hovered?.node || root
+
+  return (
+    <div className="sunburst-wrap">
+      <svg viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label="磁盘空间太阳图"
+        onMouseLeave={() => setMouse(null)}
+        onMouseMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setMouse({ x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H })
+        }}>
+        <circle cx={cx} cy={cy} r={ring - 6} className="sb-core" />
+        <text x={cx} y={cy - 8} textAnchor="middle" className="sb-core-label">
+          {formatBytes(centerNode.total)}
+        </text>
+        <text x={cx} y={cy + 12} textAnchor="middle" className="sb-core-sub">
+          {hovered ? (centerNode.name.length > 14 ? centerNode.name.slice(0, 13) + '…' : centerNode.name) : centerNode.name}
+        </text>
+        {hovered && <text x={cx} y={cy + 28} textAnchor="middle" className="sb-core-sub2">
+          {centerNode.fileCount.toLocaleString()} 文件
+        </text>}
+
+        {arcs.map((a) => {
+          const r0 = ring + a.depth * ring * 0.82
+          const r1 = r0 + ring * 0.78 - 3
+          const isActive = activeId === a.node.id
+          const light = 42 + a.depth * 6
+          const sat = 68 - a.depth * 8
+          const fill = `hsl(${a.hue}, ${sat}%, ${light}%)`
+          return (
+            <path
+              key={`${a.node.id}-${a.depth}`}
+              d={arcPath(cx, cy, r0, r1, a.start, a.end)}
+              fill={fill}
+              fillOpacity={isActive ? 1 : 0.92}
+              stroke={isActive ? '#fff' : 'var(--bg)'}
+              strokeWidth={isActive ? 2 : 1}
+              className={`sb-arc ${isActive ? 'sb-active' : ''}`}
+              onClick={() => onSelect(a.node)}
+              onDoubleClick={() => onDrill(a.node)}
+              onContextMenu={(e) => { e.preventDefault(); onCleanup?.(a.node) }}
+              onMouseEnter={() => setHoverId(a.node.id)}
+              onMouseLeave={() => setHoverId(null)}
+            >
+            </path>
+          )
+        })}
+
+        {/* 面积够大的扇区在弧内显示文件夹名称（pointer-events:none 不挡 hover） */}
+        {arcs.map((a) => {
+          const r0 = ring + a.depth * ring * 0.82
+          const r1 = r0 + ring * 0.78 - 3
+          const mid = (a.start + a.end) / 2
+          const arcLen = (a.end - a.start) * ((r0 + r1) / 2)
+          const bandW = r1 - r0
+          if (arcLen <= 54 || bandW <= 26) return null
+          const lp = polar(cx, cy, (r0 + r1) / 2, mid)
+          const isActive = activeId === a.node.id
+          const label = a.node.name.length > 11 ? a.node.name.slice(0, 10) + '…' : a.node.name
+          return (
+            <text key={`lbl-${a.node.id}-${a.depth}`} x={lp.x} y={lp.y + 3}
+              textAnchor="middle" className={`sb-label${isActive ? ' sb-label-active' : ''}`} pointerEvents="none">
+              {label}
+            </text>
+          )
+        })}
+
+        {/* 鼠标悬浮提示卡：跟随鼠标显示文件夹名 + 大小 */}
+        {hovered && mouse && (
+          <g transform={`translate(${Math.min(mouse.x + 14, W - 200)}, ${Math.max(12, mouse.y - 12)})`} pointerEvents="none">
+            <rect width={190} height={46} rx={6} className="sb-tip-bg" />
+            <text x={10} y={18} className="sb-tip-name">
+              {hovered.node.name.length > 24 ? hovered.node.name.slice(0, 23) + '…' : hovered.node.name}
+            </text>
+            <text x={10} y={35} className="sb-tip-sub">
+              {formatBytes(hovered.node.total)} · {hovered.node.fileCount.toLocaleString()} 文件
+            </text>
+          </g>
+        )}
+      </svg>
+    </div>
+  )
+}
