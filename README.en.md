@@ -32,7 +32,7 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ## 📦 Direct Download (No Build Needed)
 
-A prebuilt `v0.0.1` [DiskScope.exe](./DiskScope.exe) (Windows 10/11 x64, ~8.6 MB) is bundled in the repository root. Download and double-click to run — no Rust or Node.js installation required. No UAC prompt on launch; elevation is requested only when you click **Scan**.
+Download the prebuilt [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe) from the [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) (Windows 10/11 x64, ~8.6 MB). Double-click to run — no Rust or Node.js installation required. No UAC prompt on launch; elevation is requested only when you click **Scan**. SHA-256: `3a7fb2130f13046c1c8134fcbd9a3b0cdb165bb8912541c2b1ea90dbf4b9a091`.
 
 ---
 

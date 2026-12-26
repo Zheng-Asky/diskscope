@@ -32,7 +32,7 @@
 
 ## 📦 直接下载（免编译）
 
-仓库根目录附带 `v0.0.1` 预编译的 [DiskScope.exe](./DiskScope.exe)（Windows 10/11 x64，约 8.6 MB），下载后双击即可运行，无需安装 Rust 或 Node.js。启动不弹 UAC，点击「扫描」时按需提权。
+从 [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) 下载预编译的 [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe)（Windows 10/11 x64，约 8.6 MB），双击即可运行，无需安装 Rust 或 Node.js。启动不弹 UAC，点击「扫描」时按需提权。SHA-256：`3a7fb2130f13046c1c8134fcbd9a3b0cdb165bb8912541c2b1ea90dbf4b9a091`。
 
 ---
 
