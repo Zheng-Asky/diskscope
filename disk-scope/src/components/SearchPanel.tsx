@@ -141,14 +141,11 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
           <label className="sp-check"><input type="checkbox" checked={criteria.dirsOnly} onChange={(e) => set({ dirsOnly: e.target.checked, filesOnly: false })} />{t('search.dirsOnly')}</label>
         </div>
 
-        <div className="sp-row">
+        <div className="sp-row sp-filter-row">
           <input className="sp-input sp-small" value={minText} onChange={(e) => setMinText(e.target.value)} placeholder={t('search.minSize')} />
           <span className="sp-sep">—</span>
           <input className="sp-input sp-small" value={maxText} onChange={(e) => setMaxText(e.target.value)} placeholder={t('search.maxSize')} />
           <button className="btn btn-sm" onClick={applySize}>{t('search.apply')}</button>
-        </div>
-
-        <div className="sp-row">
           <label className="sp-date">{t('search.modifiedFrom')}
             <input type="date" className="sp-date-input"
               value={timestampToLocalDate(criteria.modifiedAfter)}
@@ -159,10 +156,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
               value={timestampToLocalDate(criteria.modifiedBefore)}
               onChange={(e) => set({ modifiedBefore: localDayEnd(e.target.value) })} />
           </label>
-        </div>
-
-        <div className="sp-actions">
-          <button className="btn btn-sm" onClick={() => {
+          <button className="btn btn-sm sp-clear" onClick={() => {
             setMinText(''); setMaxText(''); setTextInput(''); setScrollTop(0)
             onCriteriaChange({ ...EMPTY_CRITERIA })
           }}>{t('search.clear')}</button>

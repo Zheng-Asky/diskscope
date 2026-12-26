@@ -282,7 +282,11 @@ kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 4px
 .sp-sep { color: var(--muted); }
 .sp-date { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
 .sp-date-input { background: var(--panel); border: 1px solid var(--border); border-radius: 5px; padding: 3px 6px; color: var(--text); font-size: 11px; }
-.sp-actions { display: flex; justify-content: flex-end; }
+.sp-filter-row { flex-wrap: nowrap; gap: 6px; }
+.sp-filter-row .sp-input.sp-small { flex: 0 1 150px; min-width: 96px; width: 150px; }
+.sp-filter-row .sp-date { flex: none; white-space: nowrap; }
+.sp-filter-row .sp-date-input { flex: none; width: 132px; }
+.sp-filter-row .sp-clear { margin-left: auto; }
 .sp-result-head { display: flex; justify-content: space-between; padding: 4px 12px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border); }
 .sp-warn { color: var(--warning); }
 .sp-results { overflow-y: auto; min-height: 40px; }
@@ -481,4 +485,4 @@ kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 4px
 .sp-quick { flex-wrap: wrap; gap: 4px; }
 .sp-chip { font-size: 10px; padding: 2px 7px; border-radius: 4px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); }
 .sp-chip:hover { border-color: var(--accent); color: var(--accent); }
-.sp-row .btn-sm, .sp-actions .btn { width: auto; flex: none; white-space: nowrap; }
+.sp-row .btn-sm { width: auto; flex: none; white-space: nowrap; }

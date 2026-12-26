@@ -33,7 +33,7 @@
 
 ## 📦 直接下载（免编译）
 
-从 [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) 下载预编译的 [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe)（Windows 10/11 x64，约 8.6 MB），双击即可运行，无需安装 Rust 或 Node.js。启动不弹 UAC，点击「扫描」时按需提权。SHA-256：`3a7fb2130f13046c1c8134fcbd9a3b0cdb165bb8912541c2b1ea90dbf4b9a091`。
+从 [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) 下载预编译的 [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe)（Windows 10/11 x64，约 8.6 MB），双击即可运行，无需安装 Rust 或 Node.js。启动不弹 UAC，点击「扫描」时按需提权。SHA-256：`c0958730f5ae2102f09c5f82ff35a2cf5a31fad49b68b835500faf8f3b665a0f`。
 
 ---
 
