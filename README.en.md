@@ -30,7 +30,13 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ---
 
-## 🚀 Quick Start (Build from Source)
+## 📦 Direct Download (No Build Needed)
+
+A prebuilt `v0.0.1` [DiskScope.exe](./DiskScope.exe) (Windows 10/11 x64, ~8.6 MB) is bundled in the repository root. Download and double-click to run — no Rust or Node.js installation required. No UAC prompt on launch; elevation is requested only when you click **Scan**.
+
+---
+
+## 🛠 Build from Source
 
 **Requirements**: Windows 10/11 · Node.js 20+ · Rust (rustup 1.75+) · WebView2 (built into Windows 11)
 

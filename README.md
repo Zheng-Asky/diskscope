@@ -30,7 +30,13 @@
 
 ---
 
-## 🚀 快速开始（源码构建）
+## 📦 直接下载（免编译）
+
+仓库根目录附带 `v0.0.1` 预编译的 [DiskScope.exe](./DiskScope.exe)（Windows 10/11 x64，约 8.6 MB），下载后双击即可运行，无需安装 Rust 或 Node.js。启动不弹 UAC，点击「扫描」时按需提权。
+
+---
+
+## 🛠 从源码构建
 
 **环境要求**：Windows 10/11 · Node.js 20+ · Rust（rustup 1.75+）· 系统自带 WebView2
 
