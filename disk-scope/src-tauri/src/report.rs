@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 //! 报告中心：生成自包含 HTML 报告（内嵌 CSS，无外部依赖）
 //! 前端拿到 HTML 字符串后可导出 .html 文件、或打印另存为 PDF
 use crate::models::{DiffEntry, ScanResult};

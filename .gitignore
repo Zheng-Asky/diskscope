@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Asky Zheng. All rights reserved.
+# Licensed under the MIT License (see LICENSE).
+
 # ===== 依赖与构建产物 =====
 **/node_modules/
 **/dist/
@@ -25,5 +28,5 @@ Thumbs.db
 *.tmp
 *.swp
 
-# ===== WorkBuddy 项目数据 =====
+# ===== 本地项目数据 =====
 .workbuddy/

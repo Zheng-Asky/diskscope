@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 //! 定时扫描调度：后台线程按配置周期扫描并自动保存快照
 //! 通过 Tauri 事件 scan-scheduled 推送完成通知
 use crate::engine;

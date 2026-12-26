@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 // DiskScope 扫描引擎（Node 原型）
 // 注意：这是原型引擎，用目录遍历实现；后续 Tauri 版替换为 Rust MFT 直读引擎，
 // 只要输出保持 ScanResult 结构（见 src/types.ts），UI 层无需改动。

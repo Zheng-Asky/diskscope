@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import type { FileCategory, FileNode } from './types'
 
 /** Everything 风格查询引擎（对齐 voidtools Everything 1.4/1.5 官方语法）

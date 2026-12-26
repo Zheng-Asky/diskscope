@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Asky Zheng. All rights reserved.
+Licensed under the MIT License (see LICENSE).
+-->
+
 # 参与 DiskScope 共建
 
 [English](./CONTRIBUTING.en.md) | 中文

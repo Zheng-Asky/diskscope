@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

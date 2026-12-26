@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Asky Zheng. All rights reserved.
+Licensed under the MIT License (see LICENSE).
+-->
+
 # DiskScope 应用源码（v0.0.1）
 
 > 项目总览、特性、共建邀约与协议见仓库根目录：[README.md（中文）](../README.md) · [README.en.md](../README.en.md)
@@ -17,7 +22,7 @@ npm run dev              # Vite 前端（浏览器模式终端 2，http://127.0.
 npm run electron         # Electron 桌面壳（原型，需先启动 Vite）
 ```
 
-> WorkBuddy 内置终端注入了 `ELECTRON_RUN_AS_NODE=1`，运行 Electron 原型时需：
+> 若终端环境注入了 `ELECTRON_RUN_AS_NODE=1`，运行 Electron 原型时需先清除该变量：
 > `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS ./node_modules/electron/dist/electron.exe .`
 
 ## 目录结构

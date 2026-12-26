@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 //! 文件清理：移入回收站（可还原）
 //! 安全措施：路径白名单校验、系统目录禁删、根目录禁删、逐项结果记录
 use crate::models::{CleanupItemResult, CleanupResult};

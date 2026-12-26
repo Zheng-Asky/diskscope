@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 // DiskScope 本地扫描服务（原型）
 // 浏览器开发模式：Vite 把 /api 代理到这里；Electron 模式：主进程内嵌同一服务。
 const http = require('node:http')

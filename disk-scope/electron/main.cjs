@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 // Electron 原型壳：内嵌扫描服务 + 加载 Vite 前端
 // 后续替换 Tauri 时，前端 src/ 无需改动，只换这一层与扫描引擎。
 const { app, BrowserWindow, shell } = require('electron')

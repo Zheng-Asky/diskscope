@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import type { DriveInfo, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult } from './types'

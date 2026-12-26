@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { zhCN, type MessageKey, type Messages } from './zh-CN'
 import en from './en'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 //! 内容哈希精确去重：对候选文件流式计算 SHA-256，按内容分组
 //! 流式分块读取（1MB），大文件不会占满内存
 use crate::models::DuplicateGroup;

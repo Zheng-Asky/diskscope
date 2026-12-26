@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Asky Zheng. All rights reserved.
+Licensed under the MIT License (see LICENSE).
+-->
+
 # 社区行为准则 / Code of Conduct
 
 ## 我们的承诺 / Our Pledge

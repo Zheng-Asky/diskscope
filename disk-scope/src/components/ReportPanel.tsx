@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { useEffect, useRef, useState } from 'react'
 import type { ScanResult, DiffEntry } from '../types'
 import { generateHtmlReport, generateCsvReport } from '../report'

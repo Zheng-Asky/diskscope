@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 // DiskScope 检索回归测试：node tests/search.test.mjs
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'

@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Asky Zheng. All rights reserved.
+Licensed under the MIT License (see LICENSE).
+-->
+
 # DiskScope · Visual Disk Space Analyzer
 
 [![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)](./CHANGELOG.md)

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import type { FileNode, FileCategory, ScanResult } from './types'
 import { CATEGORY_COLOR_INDEX } from './types'
 import type { MessageKey } from './i18n'

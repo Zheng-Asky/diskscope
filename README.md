@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Asky Zheng. All rights reserved.
+Licensed under the MIT License (see LICENSE).
+-->
+
 # DiskScope · 磁盘空间可视化分析器
 
 [![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)](./CHANGELOG.md)

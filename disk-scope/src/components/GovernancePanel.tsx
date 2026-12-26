@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { useEffect, useMemo, useState } from 'react'
 import type { FileNode, ScanResult, HashResult } from '../types'
 import { formatBytes, formatDate } from '../types'

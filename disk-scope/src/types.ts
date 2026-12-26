@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { getLocale } from './i18n'
 
 // DiskScope 共享数据模型 —— 前端与扫描引擎的契约

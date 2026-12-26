@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 //! NTFS MFT 直读引擎（WizTree 同类方案）
 //! 原理：以管理员权限打开卷 \\.\X:，通过 FSCTL_GET_NTFS_VOLUME_DATA 拿到
 //! $MFT 的起始簇、每记录字节数、有效长度；批量顺序读取整个 MFT 数据区，

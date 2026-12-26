@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 

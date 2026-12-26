@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 // 简体中文基准字典：唯一真相源，其它语言必须实现全部 key（编译期强校验）
 export const zhCN = {
   'nav.search': '检索',

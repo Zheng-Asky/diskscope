@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import type { ScanResult, DiffEntry, FileNode } from './types'
 import { t, getLocale, type MessageKey } from './i18n'
 

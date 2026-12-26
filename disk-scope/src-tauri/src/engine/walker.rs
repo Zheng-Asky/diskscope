@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 //! 递归遍历降级引擎（MFT 不可用时使用）
 //! 对齐 Node 原型逻辑：目录遍历、类型聚合、Top N、重复文件预筛
 use crate::models::{FileCategory, FileNode, TopFile};

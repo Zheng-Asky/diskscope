@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Asky Zheng. All rights reserved.
+// Licensed under the MIT License (see LICENSE).
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FileCategory, FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
