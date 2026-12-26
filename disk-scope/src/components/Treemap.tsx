@@ -16,14 +16,14 @@ interface Props {
   onCleanup?: (n: FileNode) => void
 }
 
-// Squarified Treemap 布局算法（Bruls et al.）
-// 关键：把字节数按「容器像素面积 / 总字节」归一化为像素面积，
-// 否则算出的矩形宽高是字节量级（几亿像素），超出 SVG 被裁剪 → 只看到上/左边框。
+// Squarified Treemap layout algorithm (Bruls et al.)
+// Key: normalize byte sizes into pixel area by (container pixel area / total bytes),
+// otherwise rectangle dimensions are in bytes (hundreds of millions of pixels) and get clipped by SVG -> only top/left borders visible.
 function squarify(items: FileNode[], x: number, y: number, w: number, h: number): Rect[] {
   const nodes = items.filter((n) => n.total > 0).sort((a, b) => b.total - a.total)
   const total = nodes.reduce((s, n) => s + n.total, 0)
   if (total <= 0 || w <= 0 || h <= 0) return []
-  const scale = (w * h) / total        // 字节 → 像素面积
+  const scale = (w * h) / total        // bytes -> pixel area
   const area = (n: FileNode) => n.total * scale
   const out: Rect[] = []
   let row: FileNode[] = []
@@ -41,7 +41,7 @@ function squarify(items: FileNode[], x: number, y: number, w: number, h: number)
     const sum = r.reduce((s, n) => s + area(n), 0)
     const rects: Rect[] = []
     if (horizontal) {
-      // 横排：行高 = 总面积 / 容器宽；每个宽按面积占比
+      // Horizontal row: row height = total area / container width; each width proportional to area
       const rowH = sum / cw
       let px = cx
       for (const n of r) {
@@ -50,7 +50,7 @@ function squarify(items: FileNode[], x: number, y: number, w: number, h: number)
         px += pw
       }
     } else {
-      // 竖排：列宽 = 总面积 / 容器高；每个高按面积占比
+      // Vertical column: column width = total area / container height; each height proportional to area
       const rowW = sum / ch
       let py = cy
       for (const n of r) {
@@ -80,10 +80,10 @@ function squarify(items: FileNode[], x: number, y: number, w: number, h: number)
   return out
 }
 
-const HEADER = 20 // 目录标题条高度
-const PAD = 3     // 目录内边距
+const HEADER = 20 // Directory header bar height
+const PAD = 3     // Directory inner padding
 
-// 递归生成带层次的矩形：目录块内再切分子块
+// Recursively generate nested rectangles: subdivide inside directory blocks
 function buildRects(items: FileNode[], x: number, y: number, w: number, h: number, depth: number, out: Rect[]): void {
   const rects = squarify(items, x, y, w, h)
   for (const r of rects) {
@@ -101,7 +101,7 @@ function buildRects(items: FileNode[], x: number, y: number, w: number, h: numbe
   }
 }
 
-// 目录用分层色系（越深越亮），文件用类型色
+// Directories use a layered hue (deeper = brighter); files use category colors
 function dirColor(depth: number): string {
   const palette = ['#2b4a6f', '#36618f', '#4377a8', '#5590c0']
   return palette[Math.min(depth, palette.length - 1)]
@@ -152,7 +152,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
           const fill = isDir ? dirColor(0) : `var(--s${idx})`
           const cx = r.x + r.w / 2
           const label = r.node.name.length > 11 ? r.node.name.slice(0, 10) + '…' : r.node.name
-          // 目录标签在标题条中心，文件标签在区块中心
+          // Directory labels centered in the header bar; file labels centered in the cell
           const labelY = isDir ? r.y + 14 : r.y + r.h / 2 + (showSize ? -4 : 4)
           const subY = r.y + r.h / 2 + 12
           return (
@@ -161,7 +161,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
               className="tm-cell"
               opacity={dim ? 0.16 : 1}
               onClick={() => {
-                // 目录：单击即进入该文件夹的树，同时选中它显示详情；文件：单击选中
+                // Directory: single click enters the folder tree and selects it to show details; file: single click selects
                 if (r.node.type === 'dir' && r.node.children && r.node.children.length > 0) {
                   onDrill(r.node)
                   onSelect(r.node)
@@ -205,7 +205,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
           )
         })}
 
-        {/* 跟随鼠标的悬浮卡片（与太阳图一致） */}
+        {/* Floating card following the pointer (same as Sunburst) */}
         {hoverId && mouse && (() => {
           const hit = rects.find((r) => r.node.id === hoverId)
           if (!hit) return null

@@ -4,11 +4,11 @@
 fn main() {
     #[cfg(target_os = "windows")]
     {
-        // asInvoker：双击启动不再弹 UAC（老大 2026-12-22 要求）。
-        // 代价：非管理员时 MFT 直读不可用，自动降级递归遍历（约 10s/41万文件）。
-        // 需要秒扫时用户可主动右键"以管理员身份运行"，UI 会检测权限并提示。
-        // 无论 dev/release 都注入 manifest，仅为携带 Common-Controls v6 依赖
-        // （缺它会报 TaskDialogIndirect 入口点找不到）。
+        // asInvoker: launching no longer prompts UAC (requested 2026-12-22).
+        // Trade-off: MFT direct read is unavailable without elevation and falls back to recursive traversal (~10s / 410k files).
+        // Users who want fast scans can right-click "Run as administrator"; the UI detects privileges and prompts.
+        // Inject manifest in both dev/release builds solely to carry the Common-Controls v6 dependency
+        // (without it, the TaskDialogIndirect entry point cannot be found).
         use tauri_build::{Attributes, WindowsAttributes};
         let manifest = r#"
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">

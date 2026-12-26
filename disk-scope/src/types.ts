@@ -3,15 +3,15 @@
 
 import { getLocale } from './i18n'
 
-// DiskScope 共享数据模型 —— 前端与扫描引擎的契约
-// 后续换 Rust 引擎时，只要保持这份结构不变，UI 层零改动
+// DiskScope shared data model — the contract between frontend and scan engines
+// Swapping the Rust engine requires no UI changes as long as this structure stays unchanged
 
 export type FileCategory =
   | 'video' | 'image' | 'document' | 'archive' | 'code' | 'system' | 'audio' | 'other'
 
 export const CATEGORY_LABEL: Record<FileCategory, string> = {
-  video: '视频', image: '图片', document: '文档', archive: '压缩包',
-  code: '代码', system: '系统', audio: '音频', other: '其他',
+  video: 'Video', image: 'Image', document: 'Document', archive: 'Archive',
+  code: 'Code', system: 'System', audio: 'Audio', other: 'Other',
 }
 
 export const CATEGORY_COLOR_INDEX: Record<FileCategory, number> = {
@@ -24,8 +24,8 @@ export interface FileNode {
   name: string
   path: string
   type: 'dir' | 'file'
-  size: number          // 自身大小（文件）；目录为 0
-  total: number         // 含子树总大小
+  size: number          // own size (file); 0 for directories
+  total: number         // total size including subtree
   fileCount: number
   mtime: number
   category: FileCategory

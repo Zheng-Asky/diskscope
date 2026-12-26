@@ -22,7 +22,7 @@ export function loadSmartFolders(): SmartFolder[] {
 }
 
 export function saveSmartFolders(list: SmartFolder[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* 忽略 */ }
+  try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* ignore */ }
 }
 
 interface Props {

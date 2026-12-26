@@ -42,17 +42,17 @@ pub fn run(pending_scan: Option<String>) {
 
 #[cfg(test)]
 mod tests {
-    /// 验证 command 返回的 JSON 字段命名与前端 types.ts 契约一致（camelCase）
+    /// Verify command JSON field naming matches the frontend types.ts contract (camelCase)
     #[test]
     fn test_command_scan_contract() {
         let r = crate::commands::scan_drive("G:".into(), None, None, None);
         let j = serde_json::to_value(&r).unwrap();
         let keys: Vec<&str> = j.as_object().unwrap().keys().map(|s| s.as_str()).collect();
-        assert!(keys.contains(&"typeStats"), "字段应为 camelCase");
-        assert!(keys.contains(&"topFiles"), "字段应为 camelCase");
+        assert!(keys.contains(&"typeStats"), "Fields should be camelCase");
+        assert!(keys.contains(&"topFiles"), "Fields should be camelCase");
         let meta = &j["meta"];
-        assert!(meta["scannedAt"].is_u64(), "scannedAt 应存在");
-        assert!(meta["durationMs"].is_u64(), "durationMs 应存在");
-        assert!(meta["engine"].is_string(), "engine 应存在");
+        assert!(meta["scannedAt"].is_u64(), "scannedAt should exist");
+        assert!(meta["durationMs"].is_u64(), "durationMs should exist");
+        assert!(meta["engine"].is_string(), "engine should exist");
     }
 }

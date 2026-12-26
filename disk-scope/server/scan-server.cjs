@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-// DiskScope 本地扫描服务（原型）
-// 浏览器开发模式：Vite 把 /api 代理到这里；Electron 模式：主进程内嵌同一服务。
+// DiskScope local scan service (prototype)
+// Browser dev mode: Vite proxies /api here; Electron mode: the main process embeds the same service.
 const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -65,12 +65,12 @@ function compareSnapshots(a, b) {
     else if (delta < 0) kind = 'shrunk'
     entries.push({ path: p, name: p.split('\\').pop() || p, kind, delta, before, after })
   }
-  // 总量层面变化：扫描树可能被裁剪，meta 的 totalBytes 仍反映真实占用变化
+  // Total-level change: the scan tree may be pruned, but meta.totalBytes still reflects the real usage change
   const mb = a.meta?.totalBytes || 0, ma = b.meta?.totalBytes || 0
   const totalDelta = ma - mb
-  if (totalDelta !== 0 && !entries.some((e) => e.path === (a.meta?.drive || '') && e.name === '总占用')) {
+  if (totalDelta !== 0 && !entries.some((e) => e.path === (a.meta?.drive || '') && e.name === 'Total usage')) {
     entries.push({
-      path: a.meta?.drive || '总占用', name: '总占用',
+      path: a.meta?.drive || 'Total usage', name: 'Total usage',
       kind: totalDelta > 0 ? 'grown' : 'shrunk',
       delta: totalDelta, before: mb, after: ma,
     })
@@ -94,7 +94,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/scan' && req.method === 'POST') {
       const body = await readBody(req)
       const drive = body.drive
-      if (!drive) return json(res, 400, { error: '缺少 drive 参数' })
+      if (!drive) return json(res, 400, { error: 'Missing drive parameter' })
       const result = scanDrive(drive, {
         maxDepth: body.maxDepth,
         maxFiles: body.maxFiles,
@@ -121,7 +121,7 @@ const server = http.createServer(async (req, res) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
       const payload = {
         id,
-        name: body.name || `快照 ${new Date().toLocaleString('zh-CN')}`,
+        name: body.name || `Snapshot ${new Date().toLocaleString("zh-CN")}`,
         createdAt: Date.now(),
         result: body.result,
       }
@@ -132,14 +132,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/snapshots/load' && req.method === 'POST') {
       const body = await readBody(req)
       const file = path.join(SNAPSHOT_DIR, `${String(body.id || '').replace(/[^\w-]/g, '')}.json`)
-      if (!fs.existsSync(file)) return json(res, 404, { error: '快照不存在' })
+      if (!fs.existsSync(file)) return json(res, 404, { error: 'Snapshot not found' })
       return json(res, 200, JSON.parse(fs.readFileSync(file, 'utf8')))
     }
 
     if (url.pathname === '/api/snapshots/delete' && req.method === 'POST') {
       const body = await readBody(req)
       const id = String(body.id || '').replace(/[^\w-]/g, '')
-      if (!id) return json(res, 400, { error: '无效快照 ID' })
+      if (!id) return json(res, 400, { error: 'Invalid snapshot ID' })
       const file = path.join(SNAPSHOT_DIR, `${id}.json`)
       if (!fs.existsSync(file)) return json(res, 200, { ok: true, deleted: false })
       fs.unlinkSync(file)
@@ -155,21 +155,21 @@ const server = http.createServer(async (req, res) => {
       }
       const a = load(body.a)
       const b = body.result || load(body.b)
-      if (!a || !b) return json(res, 404, { error: '快照或当前结果不存在' })
+      if (!a || !b) return json(res, 404, { error: 'Snapshot or current result not found' })
       return json(res, 200, { entries: compareSnapshots(a, b) })
     }
 
-    // 删除动作：原型阶段仅演示，不真正删除文件
+    // Delete action: prototype demo only, does not delete real files
     if (url.pathname === '/api/cleanup' && req.method === 'POST') {
       const body = await readBody(req)
       return json(res, 200, {
         ok: true,
         demo: true,
-        message: `原型演示：已生成清理清单，共 ${(body.paths || []).length} 项，预计释放 ${body.bytes || 0} 字节（未执行真实删除）`,
+        message: `Prototype demo: generated cleanup list with ${(body.paths || []).length} items, estimated ${body.bytes || 0} bytes to free (no real deletion performed)`,
       })
     }
 
-    // 内容哈希精确去重（SHA-256，流式读文件）
+    // Exact content-hash dedupe (SHA-256, streaming file reads)
     if (url.pathname === '/api/hash-duplicates' && req.method === 'POST') {
       const body = await readBody(req)
       const candidates = body.candidates || []

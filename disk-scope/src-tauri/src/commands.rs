@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
-/// 提权重启后的待扫描盘符（一次性消费）
+/// Drive to scan after an elevated restart (consumed once)
 pub struct PendingScan(pub std::sync::Mutex<Option<String>>);
 
 fn now_ms() -> u64 {
@@ -26,7 +26,7 @@ pub fn health() -> serde_json::Value {
     serde_json::json!({ "ok": true, "version": "0.3.0", "engine": "rust-mft" })
 }
 
-/// 检测当前进程是否以管理员权限运行（用于 UI 提示 MFT 秒扫是否可用）
+/// Check whether the current process runs as administrator (used by UI to indicate whether MFT fast scan is available)
 #[tauri::command]
 pub fn is_admin() -> bool {
     #[cfg(windows)]
@@ -37,14 +37,14 @@ pub fn is_admin() -> bool {
     false
 }
 
-/// 获取提权重启时传入的待扫描盘符（一次性消费）
+/// Retrieve the pending drive passed on elevated restart (consumed once)
 #[tauri::command]
 pub fn get_pending_scan(state: State<'_, PendingScan>) -> Option<String> {
     state.0.lock().ok().and_then(|mut g| g.take())
 }
 
-/// 以管理员权限重启自身并自动扫描指定盘符
-/// 触发一次系统 UAC；成功后当前进程退出，由提权进程接管
+/// Restart self as administrator and automatically scan the specified drive
+/// Triggers one system UAC prompt; on success the current process exits and the elevated process takes over
 #[tauri::command]
 pub fn restart_as_admin(drive: String) -> Result<(), String> {
     #[cfg(windows)]
@@ -53,7 +53,7 @@ pub fn restart_as_admin(drive: String) -> Result<(), String> {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-        let exe = std::env::current_exe().map_err(|e| format!("获取 exe 路径失败: {}", e))?;
+        let exe = std::env::current_exe().map_err(|e| format!("Failed to locate exe path: {}", e))?;
         let exe_path = exe.to_string_lossy().into_owned();
         let params = format!("--scan {}", drive);
 
@@ -72,15 +72,15 @@ pub fn restart_as_admin(drive: String) -> Result<(), String> {
             )
         };
         if (ret.0 as isize) <= 32 {
-            return Err(format!("提权启动失败（代码 {}）", ret.0 as isize));
+            return Err(format!("Elevated launch failed (code {})", ret.0 as isize));
         }
-        // 提权进程已拉起，退出当前非管理员进程
+        // Elevated process started; exit the current non-admin process
         std::process::exit(0);
     }
     #[cfg(not(windows))]
     {
         let _ = drive;
-        Err("仅 Windows 支持管理员提权".into())
+        Err("Administrator elevation is only supported on Windows".into())
     }
 }
 
@@ -137,18 +137,18 @@ pub fn save_snapshot(name: String, result: ScanResult) -> String {
 pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
     let path = snapshot_dir().join(format!("{}.json", clean));
-    let s = fs::read_to_string(path).map_err(|e| format!("快照不存在: {}", e))?;
-    serde_json::from_str(&s).map_err(|e| format!("快照解析失败: {}", e))
+    let s = fs::read_to_string(path).map_err(|e| format!("Snapshot not found: {}", e))?;
+    serde_json::from_str(&s).map_err(|e| format!("Failed to parse snapshot: {}", e))
 }
 
-/// 删除快照（ID 白名单清洗，只删自己目录里的 .json）
+/// Delete a snapshot (ID whitelist sanitization; only deletes .json in our own directory)
 #[tauri::command]
 pub fn delete_snapshot(id: String) -> Result<bool, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
-    if clean.is_empty() { return Err("无效快照 ID".into()) }
+    if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
     let path = snapshot_dir().join(format!("{}.json", clean));
     if !path.exists() { return Ok(false) }
-    fs::remove_file(path).map_err(|e| format!("删除失败: {}", e))?;
+    fs::remove_file(path).map_err(|e| format!("Delete failed: {}", e))?;
     Ok(true)
 }
 
@@ -179,14 +179,14 @@ fn diff_results(before: &ScanResult, after: &ScanResult) -> Vec<DiffEntry> {
             kind: kind.into(), delta, before: b, after: a,
         });
     }
-    // 总量层面变化（树可能被裁剪，meta 仍反映真实占用）
+    // Total-level change (the tree may be pruned, but meta still reflects real usage)
     let mb = before.meta.total_bytes;
     let ma = after.meta.total_bytes;
     let td = ma as i64 - mb as i64;
-    if td != 0 && !out.iter().any(|e| e.name == "总占用") {
+    if td != 0 && !out.iter().any(|e| e.name == "Total usage") {
         out.push(DiffEntry {
             path: before.meta.drive.clone(),
-            name: "总占用".into(),
+            name: "Total usage".into(),
             kind: if td > 0 { "grown" } else { "shrunk" }.into(),
             delta: td, before: mb, after: ma,
         });
@@ -203,7 +203,7 @@ pub fn compare_snapshot(a: String, current: Option<ScanResult>) -> Vec<DiffEntry
     diff_results(&snap.result, &target)
 }
 
-/// 快照 A vs 快照 B 互比
+/// Compare snapshot A vs snapshot B
 #[tauri::command]
 pub fn compare_snapshots(a: String, b: String) -> Vec<DiffEntry> {
     let sa = match load_snapshot(a) { Ok(s) => s, Err(_) => return Vec::new() };
@@ -213,16 +213,16 @@ pub fn compare_snapshots(a: String, b: String) -> Vec<DiffEntry> {
 
 #[tauri::command]
 pub fn cleanup_demo(paths: Vec<String>, bytes: u64) -> String {
-    format!("原型演示：已生成清理清单，共 {} 项，预计释放 {} 字节（未执行真实删除）", paths.len(), bytes)
+    format!("Prototype demo: generated cleanup list with {} items, estimated {} bytes to free (no real deletion performed)", paths.len(), bytes)
 }
 
-/// 真实清理：移入回收站，逐项返回结果
+/// Real cleanup: move to the Recycle Bin and return per-item results
 #[tauri::command]
 pub fn cleanup_files(paths: Vec<String>) -> CleanupResult {
     crate::cleanup::cleanup(paths)
 }
 
-/// 双击打开文件：用系统默认关联程序打开（verb=NULL，不提权、不执行命令）
+/// Double-click to open a file: launch with the system default association (verb=NULL, no elevation, no command execution)
 #[tauri::command]
 pub fn open_file(path: String) -> Result<(), String> {
     #[cfg(windows)]
@@ -233,13 +233,13 @@ pub fn open_file(path: String) -> Result<(), String> {
 
         let p = std::path::Path::new(&path);
         if !p.is_file() {
-            return Err("文件不存在或不是普通文件".into());
+            return Err("File does not exist or is not a regular file".into());
         }
         let wpath: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
         let ret = unsafe {
             ShellExecuteW(
                 None,
-                PCWSTR::null(),           // 默认动词 open，走系统文件关联
+                PCWSTR::null(),           // default "open" verb, uses system file association
                 PCWSTR(wpath.as_ptr()),
                 PCWSTR::null(),
                 PCWSTR::null(),
@@ -247,36 +247,36 @@ pub fn open_file(path: String) -> Result<(), String> {
             )
         };
         if (ret.0 as isize) <= 32 {
-            return Err(format!("无法打开该文件（系统代码 {}）", ret.0 as isize));
+            return Err(format!("Unable to open file (system code {})", ret.0 as isize));
         }
         Ok(())
     }
     #[cfg(not(windows))]
     {
         let _ = path;
-        Err("仅支持 Windows".into())
+        Err("Windows only".into())
     }
 }
 
-/// 风险分级：safe / protected
+/// Risk grading: safe / protected
 #[tauri::command]
 pub fn check_risk(path: String) -> String {
     crate::cleanup::risk_level(&path).to_string()
 }
 
-/// 生成 HTML 报告（自包含，前端导出文件或打印 PDF）
+/// Generate an HTML report (self-contained; frontend exports file or prints to PDF)
 #[tauri::command]
 pub fn generate_html_report(result: ScanResult, diff: Option<Vec<DiffEntry>>) -> String {
     crate::report::generate_html(&result, diff.as_deref())
 }
 
-/// 生成 CSV 文件清单
+/// Generate a CSV file listing
 #[tauri::command]
 pub fn generate_csv_report(result: ScanResult) -> String {
     crate::report::generate_csv(&result)
 }
 
-/// 内容哈希精确去重（SHA-256，流式读文件）
+/// Exact content-hash dedupe (SHA-256, streaming file reads)
 #[tauri::command]
 pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
     crate::hash::hash_duplicates(candidates)
@@ -287,7 +287,7 @@ fn rand_suffix() -> String {
     format!("{:05x}", n)
 }
 
-/// 配置定时扫描（启用/停用）
+/// Configure scheduled scans (enable / disable)
 #[tauri::command]
 pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> bool {
     if config.enabled {
@@ -298,7 +298,7 @@ pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> bool
     crate::schedule::is_running()
 }
 
-/// 查询调度器是否运行中
+/// Query whether the scheduler is running
 #[tauri::command]
 pub fn schedule_status() -> bool {
     crate::schedule::is_running()

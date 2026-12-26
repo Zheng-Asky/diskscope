@@ -30,7 +30,7 @@ function arcPath(cx: number, cy: number, r0: number, r1: number, a0: number, a1:
   return `M ${p0.x} ${p0.y} A ${r1} ${r1} 0 ${large} 1 ${p1.x} ${p1.y} L ${p2.x} ${p2.y} A ${r0} ${r0} 0 ${large} 0 ${p3.x} ${p3.y} Z`
 }
 
-// 高区分度的色相环（黄金角分布，相邻文件夹颜色差异大）
+// Highly distinguishable hue wheel (golden-angle distribution so neighboring folders differ strongly)
 const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130, 5, 255]
 
 export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanup }: Props) {
@@ -118,7 +118,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
           )
         })}
 
-        {/* 面积够大的扇区在弧内显示文件夹名称（pointer-events:none 不挡 hover） */}
+        {/* Show folder names inside arcs large enough (pointer-events:none so hover is not blocked) */}
         {arcs.map((a) => {
           const r0 = ring + a.depth * ring * 0.82
           const r1 = r0 + ring * 0.78 - 3
@@ -137,7 +137,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
           )
         })}
 
-        {/* 鼠标悬浮提示卡：跟随鼠标显示文件夹名 + 大小 */}
+        {/* Floating hover card following the pointer: folder name + size */}
         {hovered && mouse && (
           <g transform={`translate(${Math.min(mouse.x + 14, W - 200)}, ${Math.max(12, mouse.y - 12)})`} pointerEvents="none">
             <rect width={190} height={46} rx={6} className="sb-tip-bg" />
@@ -145,7 +145,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
               {hovered.node.name.length > 24 ? hovered.node.name.slice(0, 23) + '…' : hovered.node.name}
             </text>
             <text x={10} y={35} className="sb-tip-sub">
-              {formatBytes(hovered.node.total)} · {hovered.node.fileCount.toLocaleString()} 文件
+              {formatBytes(hovered.node.total)} · {hovered.node.fileCount.toLocaleString()} files
             </text>
           </g>
         )}

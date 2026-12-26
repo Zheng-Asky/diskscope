@@ -4,7 +4,7 @@
 import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, HashResult, ScheduleConfig } from './types'
 import { t } from './i18n'
 
-// 双模式：Tauri 桌面版走 IPC invoke，浏览器开发模式走 HTTP
+// Dual mode: Tauri desktop uses IPC invoke; browser dev mode uses HTTP
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -75,7 +75,7 @@ export const api = {
     if (isTauri()) {
       return invoke<CleanupResult>('cleanup_files', { paths })
     }
-    // 浏览器模式：演示，不真实删除
+    // Browser mode: demo only, no real deletion
     const res = await req<{ ok: boolean; message: string }>('/api/cleanup', {
       method: 'POST', body: JSON.stringify({ paths, bytes: 0 }),
     })
@@ -96,7 +96,7 @@ export const api = {
       const r = await invoke<string>('check_risk', { path })
       return r === 'protected' ? 'protected' : 'safe'
     }
-    // 浏览器模式前端简易判断
+    // Simple frontend check in browser mode
     const lower = path.toLowerCase()
     const guards = ['c:\\windows', 'c:\\program files', 'c:\\programdata', 'c:\\users', 'c:\\$recycle.bin']
     return guards.some((g) => lower === g || lower.startsWith(g + '\\')) ? 'protected' : 'safe'
@@ -138,7 +138,7 @@ export const api = {
 
   configureSchedule: async (config: ScheduleConfig): Promise<boolean> => {
     if (isTauri()) return invoke<boolean>('configure_schedule', { config })
-    return config.enabled // 浏览器模式仅前端模拟
+    return config.enabled // Browser mode simulates scheduling on the frontend only
   },
 
   scheduleStatus: async (): Promise<boolean> => {

@@ -38,7 +38,7 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
     setExecuting(true)
     try {
       const res = await api.cleanup(safeItems.map((i) => i.path))
-      // 浏览器演示模式后端不返回释放空间，用清单大小本地估算
+      // Browser demo backend does not report freed space; estimate locally from the list size
       if (!res.toRecycleBin && res.freedBytes === 0) {
         res.freedBytes = safeItems.reduce((s, i) => s + i.size, 0)
       }

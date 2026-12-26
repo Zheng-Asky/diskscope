@@ -21,6 +21,6 @@ First open-source release.
 - **Governance center**: SHA-256 content-hash duplicate detection, large files, temp files, batch selection.
 - **Reports & history**: HTML / CSV export, print-to-PDF, snapshot library, snapshot diff (current vs snapshot & snapshot vs snapshot), trend charts, daily/weekly/monthly scheduled scans, smart folders.
 - **Regression tests**: `tests/search.test.mjs` with 59 assertions covering Everything syntax, path semantics, form filters, syntax errors, and performance (~17ms over 50k entries).
-- **Documentation & license**: bilingual README, bilingual contributing guides, code of conduct, MIT license.
+- **Documentation & license**: README, contributing guide, code of conduct, MIT license.
 
 [0.0.1]: https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1

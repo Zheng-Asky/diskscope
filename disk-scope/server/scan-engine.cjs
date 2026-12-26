@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-// DiskScope 扫描引擎（Node 原型）
-// 注意：这是原型引擎，用目录遍历实现；后续 Tauri 版替换为 Rust MFT 直读引擎，
-// 只要输出保持 ScanResult 结构（见 src/types.ts），UI 层无需改动。
+// DiskScope scan engine (Node prototype)
+// Note: prototype engine implemented with directory traversal; the Tauri edition replaces it with the Rust MFT direct-read engine,
+// as long as the output preserves the ScanResult structure (see src/types.ts), the UI layer needs no changes.
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -34,8 +34,8 @@ function listDrives() {
       const st = fs.statfsSync(root)
       const total = st.blocks * st.bsize
       const free = st.bavail * st.bsize
-      out.push({ name: `${letter}:`, label: `${letter} 盘`, total, free })
-    } catch (_) { /* 光驱/无介质等跳过 */ }
+      out.push({ name: `${letter}:`, label: `${letter}: Drive`, total, free })
+    } catch (_) { /* skip optical drives / no media */ }
   }
   return out
 }
@@ -62,7 +62,7 @@ function scanDrive(drive, opts = {}) {
   const rootNode = walk(root, 0, ctx, maxDepth, maxFiles)
   prune(rootNode, maxChildren)
 
-  // 重复文件预筛：同大小 + 同文件名，且单个 > 1MB
+  // Duplicate pre-filter: same size + same filename, and larger than 1MB
   const duplicateGroups = []
   for (const [size, items] of ctx.bySize) {
     if (size < 1024 * 1024 || items.length < 2) continue
@@ -191,7 +191,7 @@ function prune(node, maxChildren) {
     const rest = node.children.slice(maxChildren)
     kept.push({
       id: `${node.path}::__others__`,
-      name: `其他 ${rest.length} 项`,
+      name: `Other ${rest.length} items`,
       path: node.path,
       type: 'dir',
       size: 0,

@@ -10,7 +10,7 @@ import { t, type MessageKey } from './i18n'
 export { compileEverythingQuery, QueryParseError, makeIndexEntry } from './everything-query'
 export type { IndexEntry } from './everything-query'
 
-/** 把查询引擎的错误码转成当前界面语言 */
+/** Translate query-engine error codes into the active UI language */
 export function localizeQueryError(code: string): string {
   if (code.startsWith('invalid_regex:')) {
     return t('queryErr.invalidRegex', { msg: code.slice('invalid_regex:'.length) })
@@ -28,13 +28,13 @@ export interface SearchCriteria {
   text: string
   mode: 'contains' | 'wildcard' | 'regex'
   category: FileCategory | null
-  minSize: number   // 字节，0 = 不限
+  minSize: number   // bytes; 0 = no limit
   maxSize: number
-  modifiedAfter: number  // 时间戳 ms，0 = 不限
+  modifiedAfter: number  // timestamp in ms; 0 = no limit
   modifiedBefore: number
   dirsOnly: boolean
   filesOnly: boolean
-  searchPath: boolean  // 是否把完整路径纳入文本匹配（默认只匹配文件名）
+  searchPath: boolean  // include full path in text matching (default: filename only)
 }
 
 export const EMPTY_CRITERIA: SearchCriteria = {
@@ -56,17 +56,17 @@ export interface SearchOutcome {
   elapsed: number
 }
 
-// ===== 预建索引：扫描后一次性扁平化，搜索时零递归、零重复字符串分配 =====
+// ===== Prebuilt index: flatten once after scanning, zero recursion and zero repeated string allocation during search =====
 export interface SearchIndex {
   entries: IndexEntry[]
   builtAt: number
 }
 
-/** 一次性把整棵树扁平化成索引（扫描完成后调用一次）
- *  按 total 降序排列：结果天然按占用从大到小展示 */
+/** Flatten the entire tree into an index once (called after each completed scan)
+ *  Sorted by total descending so results naturally appear largest-first */
 export function buildIndex(root: FileNode): SearchIndex {
   const entries: IndexEntry[] = []
-  // 迭代式 DFS，避免深目录递归爆栈；不入根节点本身（避免盘符字母误命中）
+  // Iterative DFS to avoid stack overflow on deep directories; excludes the root itself (prevents drive-letter false hits)
   const stack: FileNode[] = root.children ? [...root.children] : []
   while (stack.length) {
     const n = stack.pop()!
@@ -82,13 +82,13 @@ export function hasCriteria(c: SearchCriteria): boolean {
     c.modifiedAfter || c.modifiedBefore || c.dirsOnly || c.filesOnly)
 }
 
-/** 校验 Everything 查询语法（供 UI 实时提示；返回 null 表示语法正确） */
+/** Validate Everything query syntax for live UI feedback; returns null when valid */
 export function checkQuerySyntax(input: string): string | null {
   try { compileEverythingQuery(input); return null }
   catch (e) { return localizeQueryError((e as Error).message) }
 }
 
-/** 编译表单 + 查询文本为单一谓词，供 SearchPanel / TreeList / 列表共用 */
+/** Compile form filters + query text into a single predicate shared by SearchPanel / TreeList / list */
 export function compileCriteria(c: SearchCriteria): {
   test: (e: IndexEntry) => boolean
   limit?: number
@@ -124,7 +124,7 @@ export function compileCriteria(c: SearchCriteria): {
   }
 }
 
-/** 在索引中搜索：返回按大小降序的前 limit 条，并给出准确匹配总数与语法错误 */
+/** Search the index: return top limit hits sorted by size descending, plus exact match count and syntax error */
 export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit = 500): SearchOutcome {
   if (!hasCriteria(c)) return { hits: [], totalMatches: 0, truncated: false, error: null, elapsed: 0 }
   const t0 = performance.now()
@@ -148,23 +148,23 @@ export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit
   }
 }
 
-/** 在索引中搜索，返回按大小降序的前 limit 条 */
+/** Search the index and return top limit hits sorted by size descending */
 export function searchIndex(index: SearchIndex, c: SearchCriteria, limit = 500): SearchHit[] {
   return searchIndexDetailed(index, c, limit).hits
 }
 
-/** 兼容旧调用：直接从树搜索（内部临时建索引） */
+/** Backward-compatible helper: search directly from a tree (builds a temporary index internally) */
 export function searchTree(root: FileNode, c: SearchCriteria, limit = 500): SearchHit[] {
   return searchIndex(buildIndex(root), c, limit)
 }
 
-/** 判断单个节点是否满足条件（列表过滤与检索面板使用完全一致的语义） */
+/** Test a single node against criteria (shares identical semantics with the search panel) */
 export function matchNode(node: FileNode, c: SearchCriteria): boolean {
   if (!hasCriteria(c)) return true
   return compileCriteria(c).test(makeIndexEntry(node))
 }
 
-// 解析人类可读的大小输入，如 "100MB" "1.5G" "500k"（1024 进制，与 Everything 一致）
+// Parse human-readable size input such as "100MB" "1.5G" "500k" (1024-based, same as Everything)
 export function parseSize(input: string): number {
   const m = input.trim().toLowerCase().match(/^([\d.]+)\s*(b|k|kb|m|mb|g|gb|t|tb)?$/)
   if (!m) return 0
@@ -176,7 +176,7 @@ export function parseSize(input: string): number {
   return Math.round(num * mult)
 }
 
-/** 将日期输入解析为本地零点 / 本地末刻，避免 UTC 偏移导致日期差一天 */
+/** Parse a date input into local start-of-day / end-of-day to avoid UTC offset shifting the date by one day */
 export function localDayStart(value: string): number {
   const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
   return m ? new Date(+m[1], +m[2] - 1, +m[3], 0, 0, 0, 0).getTime() : 0

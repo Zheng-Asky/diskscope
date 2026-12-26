@@ -27,19 +27,19 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
     .map((s) => ({ snap: s, bytes: s.result.meta.totalBytes, files: s.result.meta.fileCount, time: s.createdAt }))
     .sort((a, b) => a.time - b.time), [snapshots])
 
-  // 有数据时默认选中最新点，详情条一直显示（用户点选后不再自动改）
+  // Select the latest point by default when data exists; keep the detail bar visible (do not auto-change after user picks)
   useEffect(() => {
     if (selectedIdx === null && points.length > 0) setSelectedIdx(points.length - 1)
   }, [points, selectedIdx])
 
-  // Esc 关闭
+  // Esc to close
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  // 快照数变化时，选中项越界则复位到最后一个
+  // When the snapshot count changes, clamp an out-of-range selection to the last item
   useEffect(() => {
     if (selectedIdx !== null && selectedIdx >= points.length) setSelectedIdx(points.length ? points.length - 1 : null)
   }, [points.length, selectedIdx])
@@ -59,7 +59,7 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
     return { xy, path: polyline(xy), maxB, minB }
   }, [points])
 
-  // 相邻快照变化
+  // Change between adjacent snapshots
   const changes = useMemo(() => {
     const out: { from: Snapshot; to: Snapshot; delta: number; fileDelta: number; idx: number }[] = []
     for (let i = 1; i < points.length; i++) {
@@ -69,7 +69,7 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
     return out.reverse()
   }, [points])
 
-  // 增长最快目录（最新 vs 最早快照，按 path 的 total 对比）
+  // Fastest-growing directory (latest vs earliest snapshot, comparing total by path)
   const topGrowth = useMemo(() => {
     if (points.length < 2) return []
     const flatten = (n: { path: string; total: number; children?: unknown[] }): Map<string, number> => {

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-//! 内容哈希精确去重：对候选文件流式计算 SHA-256，按内容分组
-//! 流式分块读取（1MB），大文件不会占满内存
+//! Exact content-hash dedupe: stream SHA-256 for candidate files and group by content
+//! Streaming 1MB chunks so large files never exhaust memory
 use crate::models::DuplicateGroup;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -17,22 +17,22 @@ pub struct HashResult {
     pub failed: usize,
 }
 
-/// 流式 SHA-256
+/// Streaming SHA-256
 fn file_sha256(path: &str) -> Result<String, String> {
-    let file = File::open(path).map_err(|e| format!("打开失败: {}", e))?;
+    let file = File::open(path).map_err(|e| format!("Open failed: {}", e))?;
     let mut reader = BufReader::with_capacity(1024 * 1024, file);
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 1024 * 1024];
     loop {
-        let n = reader.read(&mut buf).map_err(|e| format!("读取失败: {}", e))?;
+        let n = reader.read(&mut buf).map_err(|e| format!("Read failed: {}", e))?;
         if n == 0 { break }
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
 }
 
-/// 对候选路径做内容哈希，返回真重复组
-/// candidates: 同大小同文件名的候选组（每组含多个路径）
+/// Hash candidate paths and return true duplicate groups
+/// candidates: groups of paths sharing the same size and filename
 pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> HashResult {
     let mut by_hash: HashMap<String, (u64, Vec<String>)> = HashMap::new();
     let mut hashed = 0usize;
@@ -46,7 +46,7 @@ pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> HashResult {
                 Err(_) => { failed += 1 }
             }
         }
-        // 按内容哈希再分组（同名同大小组内可能内容不同）
+        // Group by content hash (same name and size does not guarantee identical content)
         let mut inner: HashMap<String, Vec<String>> = HashMap::new();
         for (h, p) in path_hashes { inner.entry(h).or_default().push(p) }
         for (h, files) in inner {

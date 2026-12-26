@@ -3,12 +3,12 @@
 
 import type { FileCategory, FileNode } from './types'
 
-/** Everything 风格查询引擎（对齐 voidtools Everything 1.4/1.5 官方语法）
- *  操作符：space=AND  |=OR  !=NOT  < >分组  " "精确短语
- *  通配符：* 0+字符、? 1字符；含通配符默认匹配完整文件名（wfn: 可强制 / nowfn: 可关闭）
- *  修饰符：path: nopath: file: folder: case: nocase: wfn: nowfn: ww: noww: wildcards: nowildcards: regex: noregex:
- *  函数：size: ext: dm: dc: da: type: startwith: endwith: parent: infolder: nosubfolders: len: empty: root: count:
- *  宏：audio: zip: doc: exe: pic: video: code: 以及 !. 无扩展名
+/** Everything-style query engine (aligned with voidtools Everything 1.4/1.5 official syntax)
+ *  Operators: space=AND  |=OR  !=NOT  < > grouping  " " exact phrase
+ *  Wildcards: * 0+ chars, ? 1 char; wildcards match whole filename by default (wfn: force / nowfn: disable)
+ *  Modifiers: path: nopath: file: folder: case: nocase: wfn: nowfn: ww: noww: wildcards: nowildcards: regex: noregex:
+ *  Functions: size: ext: dm: dc: da: type: startwith: endwith: parent: infolder: nosubfolders: len: empty: root: count:
+ *  Macros: audio: zip: doc: exe: pic: video: code: and !. for no extension
  */
 
 export interface IndexEntry {
@@ -17,7 +17,7 @@ export interface IndexEntry {
   lowerPath: string
 }
 
-/** 由节点即时构造索引项（供列表等小集合复用同一套匹配规则） */
+/** Build an index entry directly from a node (reuses the same matching rules for small collections such as lists) */
 export function makeIndexEntry(node: FileNode): IndexEntry {
   return { node, lowerName: node.name.toLowerCase(), lowerPath: node.path.toLowerCase() }
 }
@@ -34,7 +34,7 @@ type Expr =
   | { kind: 'not'; item: Expr }
   | { kind: 'pred'; test: (e: IndexEntry) => boolean; count?: number }
 
-// ===== 词法分析 =====
+// ===== Lexer =====
 const FUNC_PREFIX_SET = new Set([
   'size', 'ext', 'dm', 'datemodified', 'dc', 'datecreated', 'da', 'dateaccessed', 'type',
   'startwith', 'endwith', 'parent', 'infolder', 'nosubfolders', 'len', 'empty', 'root', 'count',
@@ -50,7 +50,7 @@ function tokenize(s: string): Tok[] {
     const ch = s[i]
     if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') { i++; continue }
     if (ch === '|') { out.push({ type: 'or', value: '|', quoted: false }); i++; continue }
-    // Everything：!. 表示「无扩展名」，不是 NOT .
+    // Everything: !. means "no extension", not NOT .
     if (ch === '!' && s[i + 1] === '.') {
       out.push({ type: 'word', value: '!.', quoted: false }); i += 2; continue
     }
@@ -60,8 +60,8 @@ function tokenize(s: string): Tok[] {
     if (ch === '"') {
       let buf = ''; i++
       while (i < s.length && s[i] !== '"') buf += s[i++]
-      if (i < s.length) i++ // 跳过结束引号
-      // 函数值带引号：parent:"c:\program files" → 合并为单个词
+      if (i < s.length) i++ // consume the closing quote
+      // Quoted function value: parent:"c:\program files" -> merge into a single token
       const prev = out[out.length - 1]
       if (prev && prev.type === 'word' && !prev.quoted && prev.value.endsWith(':')) {
         prev.value += buf
@@ -74,7 +74,7 @@ function tokenize(s: string): Tok[] {
     while (i < s.length) {
       const c = s[i]
       if (' \t\r\n|"'.includes(c)) break
-      // 函数值允许 < > 作为比较符（如 size:>10kb、dm:<2025-01-01），否则作为分组括号
+      // Allow < > inside function values as comparison operators (e.g. size:>10kb, dm:<2025-01-01); otherwise grouping
       if ((c === '<' || c === '>') && !isFuncPrefix(buf)) break
       if (c === '!' && buf === '' && s[i + 1] !== '=') break
       buf += s[i++]
@@ -84,9 +84,9 @@ function tokenize(s: string): Tok[] {
   return out
 }
 
-// ===== 通配符 → 正则 =====
-// Everything 机制：* 匹配 0+ 个字符（路径模式下可跨 \）；? 匹配 1 个字符不跨 \；
-// segmentMode 用于尾随 \ 的目录名限定，此时 * 不跨 \
+// ===== Wildcard -> RegExp =====
+// Everything semantics: * matches 0+ chars (can cross \ in path mode); ? matches 1 char without crossing \;
+// segmentMode is used for trailing-\ folder-name scoping, where * does not cross \
 function wildcardRegex(p: string, whole: boolean, caseSensitive: boolean, pathMode = false, segmentMode = false): RegExp {
   let out = whole ? '^' : ''
   for (let i = 0; i < p.length; i++) {
@@ -104,12 +104,12 @@ function wildcardRegex(p: string, whole: boolean, caseSensitive: boolean, pathMo
   return new RegExp(out, caseSensitive ? '' : 'i')
 }
 
-// ===== 大小解析 =====
+// ===== Size parsing =====
 const SIZE_UNITS: Record<string, number> = {
   b: 1, k: 1024, kb: 1024, m: 1024 ** 2, mb: 1024 ** 2,
   g: 1024 ** 3, gb: 1024 ** 3, t: 1024 ** 4, tb: 1024 ** 4,
 }
-// 对齐官方大小常数：tiny 0KB<size<=10KB；gigantic >128MB
+// Aligned with official size constants: tiny 0KB<size<=10KB; gigantic >128MB
 const SIZE_CONST: Record<string, [number, number]> = {
   empty: [0, 0],
   tiny: [1, 10 * 1024],
@@ -130,14 +130,14 @@ function sizePredicate(val: string): (e: IndexEntry) => boolean {
     const [lo, hi] = SIZE_CONST[v]
     return (e) => e.node.total >= lo && e.node.total <= hi
   }
-  // 范围：start..end 或 start-end
+  // Range: start..end or start-end
   const range = v.match(/^([\d.]+[a-z]*)\s*(?:\.\.|-)\s*([\d.]+[a-z]*)$/)
   if (range) {
     const lo = parseSizeVal(range[1]), hi = parseSizeVal(range[2])
     if (!Number.isNaN(lo) && !Number.isNaN(hi)) return (e) => e.node.total >= lo && e.node.total <= hi
   }
   const m = v.match(/^(<=|>=|!=|==|=|<|>)\s*(.+)$/)
-  // 官方：function:value 等于某设定值；不带比较符时是精确相等
+  // Official: function:value matches an exact setting; without a comparison operator it means exact equality
   const op = m ? m[1] : '='
   const num = parseSizeVal(m ? m[2] : v)
   if (Number.isNaN(num)) return () => false
@@ -152,7 +152,7 @@ function sizePredicate(val: string): (e: IndexEntry) => boolean {
   }
 }
 
-// ===== 日期解析 =====
+// ===== Date parsing =====
 const MONTHS: Record<string, number> = {
   january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
   july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
@@ -164,13 +164,13 @@ function parseDateVal(v: string): number {
   const now = new Date(); now.setHours(0, 0, 0, 0)
   if (s === 'today') return now.getTime()
   if (s === 'yesterday') return now.getTime() - DAY_MS
-  // 相对区间：thisweek / lastweek / thismonth / lastmonth / thisyear / lastyear
+  // Relative intervals: thisweek / lastweek / thismonth / lastmonth / thisyear / lastyear
   const period = s.match(/^(this|last|past|prev|current|coming|next)(week|month|year)$/)
   if (period) {
     const dir = ['last', 'past', 'prev'].includes(period[1]) ? -1 : 1
     const d = new Date(now)
     if (period[2] === 'week') {
-      const dow = (d.getDay() + 6) % 7 // 周一为 0
+      const dow = (d.getDay() + 6) % 7 // Monday = 0
       d.setDate(d.getDate() - dow + dir * 7 * (dir < 0 ? 1 : 0))
       if (dir < 0) return d.getTime()
       const end = new Date(d); end.setDate(d.getDate() + 7)
@@ -198,7 +198,7 @@ function parseDateVal(v: string): number {
   if (iso) return new Date(+iso[1], (+(iso[2] || 1)) - 1, +(iso[3] || 1)).getTime()
   return NaN
 }
-/** 相对时长：2hours / 7days / 3weeks / 1year 等 → 毫秒；返回 NaN 表示不是相对时长 */
+/** Relative duration: 2hours / 7days / 3weeks / 1year etc. -> milliseconds; NaN if not a relative duration */
 function parseRelativeDuration(v: string): number {
   const m = v.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)$/)
   if (!m) return NaN
@@ -214,7 +214,7 @@ function parseRelativeDuration(v: string): number {
 }
 function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean {
   const v = val.trim()
-  // 日期范围：dm:2025-07-01..2026-06-30
+  // Date range: dm:2025-07-01..2026-06-30
   const range = v.match(/^(.+?)\.\.(.+)$/)
   if (range) {
     const lo = parseDateVal(range[1]), hi = parseDateVal(range[2])
@@ -224,8 +224,8 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
   const op = m ? m[1] : '='
   const raw = (m ? m[2] : v).trim()
 
-  // Everything 相对时长：dm:2hours / dm:7days = 最近 N 时间内修改；
-  // 带比较符时：dm:>1year = 早于 1 年前（超过 1 年），dm:<7days = 最近 7 天内
+  // Everything relative durations: dm:2hours / dm:7days = modified within the last N time units;
+  // With a comparison operator: dm:>1year = older than 1 year, dm:<7days = modified within the last 7 days
   const dur = parseRelativeDuration(raw)
   if (!Number.isNaN(dur)) {
     const since = Date.now() - dur
@@ -237,7 +237,7 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
       default: return () => false
     }
   }
-  // thisweek / lastweek / thismonth 等作为「起点」，无比较符时表示从该起点至今
+  // thisweek / lastweek / thismonth etc. act as a start point; without a comparison operator they mean from that point to now
   const period = raw.toLowerCase().match(/^(this|last|past|prev|current|coming|next)(week|month|year)$/)
   if (period) {
     const from = parseDateVal(raw)
@@ -256,7 +256,7 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
   }
 }
 
-// ===== 类型宏映射 =====
+// ===== Type macro mapping =====
 const TYPE_MACROS: Record<string, FileCategory[]> = {
   audio: ['audio'],
   zip: ['archive'], compressed: ['archive'],
@@ -281,7 +281,7 @@ function numPredicate(val: string, get: (e: IndexEntry) => number): (e: IndexEnt
   }
 }
 
-// ===== 修饰符 / 函数集合 =====
+// ===== Modifier / function sets =====
 const MODIFIERS = new Set(['path', 'nopath', 'file', 'files', 'nofileonly', 'folder', 'folders', 'nofolderonly',
   'case', 'nocase', 'wfn', 'wholefilename', 'nowfn', 'nowholefilename', 'ww', 'wholeword', 'noww', 'nowholeword',
   'wildcards', 'nowildcards', 'regex', 'noregex'])
@@ -307,7 +307,7 @@ function fileExt(name: string): string {
 function compileTerm(word: string, quoted: boolean): Expr | null {
   let rest = word
   const opts = defaultOpts(quoted)
-  // 剥离修饰符链（ Everything 中前缀修饰符作用于其后的搜索词）
+  // Strip the modifier chain (in Everything, prefix modifiers apply to the following search term)
   let guard = 0
   while (!quoted && guard++ < 8) {
     const m = rest.match(/^([a-z_]+):(.*)$/i)
@@ -334,13 +334,13 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
     }
   }
   if (!rest) {
-    // 纯 file: / folder: 作为独立筛选条件；其他纯修饰符视为开关忽略
+    // Standalone file: / folder: act as filters; other bare modifiers are ignored as toggles
     if (opts.filesOnly) return { kind: 'pred', test: (e) => e.node.type === 'file' }
     if (opts.foldersOnly) return { kind: 'pred', test: (e) => e.node.type === 'dir' }
     return null
   }
 
-  // 无扩展名：!.（Everything 官方写法）
+  // No extension: !. (official Everything syntax)
   if (rest === '!.' && !quoted) {
     return {
       kind: 'pred',
@@ -352,7 +352,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
     }
   }
 
-  // 函数
+  // Functions
   if (!quoted) {
     const m = rest.match(/^([a-z_]+):(.*)$/i)
     if (m && FUNCTIONS.has(m[1].toLowerCase())) {
@@ -367,15 +367,15 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
           break
         }
         case 'dm': case 'datemodified': test = datePredicate(v, 'mtime'); break
-        case 'dc': case 'datecreated': test = datePredicate(v, 'mtime'); break // 引擎无创建时间时用 mtime
-        case 'da': case 'dateaccessed': test = datePredicate(v, 'mtime'); break // 同上
+        case 'dc': case 'datecreated': test = datePredicate(v, 'mtime'); break // No creation time in the engine; use mtime
+        case 'da': case 'dateaccessed': test = datePredicate(v, 'mtime'); break // Same as above
         case 'type': {
           const cats = TYPE_MACROS[v.toLowerCase()]
           test = cats ? (e) => cats.includes(e.node.category) : () => false
           break
         }
         case 'startwith': case 'endwith': {
-          // 预编译一次，避免对每条索引项重复 new RegExp
+          // Compile once to avoid constructing a new RegExp for every index entry
           const flags = opts.caseSensitive ? '' : 'i'
           const src = wildcardRegex(v.replace(/\//g, '\\'), false, opts.caseSensitive, opts.path).source
           const re = new RegExp(fn === 'startwith' ? '^' + src : src + '$', flags)
@@ -384,7 +384,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
           break
         }
         case 'parent': {
-          // Everything：parent:c:\windows = 直接子项（不含子目录）
+          // Everything: parent:c:\windows = direct children only (excluding nested subdirectories)
           const p = v.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
           test = (e) => {
             const idx = e.lowerPath.lastIndexOf('\\')
@@ -393,20 +393,20 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
           break
         }
         case 'infolder': {
-          // infolder：该目录及其所有子目录
+          // infolder: this folder and all descendants
           const p = v.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() + '\\'
           test = (e) => e.lowerPath.startsWith(p) || e.lowerPath === p.slice(0, -1)
           break
         }
         case 'nosubfolders': {
-          // nosubfolders：仅该目录的直接子项，不含目录本身
+          // nosubfolders: direct children only, excluding the folder itself
           const p = v.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() + '\\'
           test = (e) => e.lowerPath.startsWith(p) && e.lowerPath.slice(p.length).indexOf('\\') < 0
           break
         }
         case 'len': test = numPredicate(v, (e) => e.node.name.length); break
         case 'empty': {
-          // 官方 empty: = 空文件夹；empty:files = 0 字节文件
+          // Official empty: = empty folders; empty:files = zero-byte files
           if (v.toLowerCase() === 'files') test = (e) => e.node.type === 'file' && e.node.size === 0
           else test = (e) => e.node.type === 'dir' && e.node.fileCount === 0
           break
@@ -418,7 +418,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
       if (count !== undefined && Number.isFinite(count) && count > 0) return { kind: 'pred', test: () => true, count }
       return null
     }
-    // 宏：audio: zip: doc: exe: 等（Everything 的 exe: 仅匹配可执行文件）
+    // Macros: audio: zip: doc: exe: etc. (Everything's exe: matches only executable files)
     if (m && !m[2]) {
       const k = m[1].toLowerCase()
       if (k === 'exe' || k === 'executable') {
@@ -429,18 +429,18 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
     }
   }
 
-  // 盘符限定：d: / c:|e: / !e:
+  // Drive scope: d: / c:|e: / !e:
   const drive = rest.match(/^([a-z]):$/i)
   if (drive && !quoted) {
     const prefix = drive[1].toLowerCase() + ':\\'
     return { kind: 'pred', test: (e) => e.lowerPath.startsWith(prefix) }
   }
 
-  // 普通文本项
+  // Plain text term
   const norm = opts.regex ? rest : rest.replace(/\//g, '\\')
   const usePath = opts.path || norm.includes('\\')
   const flags = opts.caseSensitive ? '' : 'i'
-  // Everything：尾随 \ 表示限定在某个文件夹及其子路径内（以前缀段边界匹配）
+  // Everything: trailing \ scopes to a folder and its descendants (matched at prefix segment boundaries)
   const trailingDir = usePath && norm.endsWith('\\') && !opts.regex && !opts.wholeFile
   const src = (e: IndexEntry) => usePath ? e.node.path : e.node.name
   let re: RegExp
@@ -455,7 +455,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
     re = new RegExp(`${prefix}(?:${seg})(?=\\\\|$)`, flags)
   } else {
     const hasWildcard = opts.wildcards && /[*?]/.test(norm)
-    // Everything 默认：含通配符时匹配完整文件名；nowfn: 可关闭
+    // Everything default: wildcards match the whole filename; nowfn: disables this
     const whole = opts.wholeFile || (hasWildcard && !opts.nowfn)
     if (hasWildcard) {
       re = wildcardRegex(norm, whole, opts.caseSensitive, usePath)
@@ -466,7 +466,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
       re = new RegExp(whole ? `^${esc}$` : esc, flags)
     }
   }
-  // 全字：编译期一次性包裹零宽边界，避免逐条构造 RegExp
+  // Whole-word: wrap with zero-width boundaries once at compile time instead of constructing RegExp per entry
   if (opts.wholeWord && !opts.wholeFile && !trailingDir) {
     re = new RegExp(`(?<!\\w)(?:${re.source})(?!\\w)`, flags)
   }
@@ -480,7 +480,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
   }
 }
 
-// ===== 语法分析（递归下降）=====
+// ===== Syntax analysis (recursive descent) =====
 class Parser {
   private toks: Tok[]
   private pos = 0
@@ -530,12 +530,12 @@ export interface CompiledQuery {
   limit?: number
 }
 
-/** 解析并编译 Everything 风格查询；语法错误抛 QueryParseError */
+/** Parse and compile an Everything-style query; throws QueryParseError on syntax errors */
 export function compileEverythingQuery(input: string): CompiledQuery | null {
   const q = input.trim()
   if (!q) return null
 
-  // regex: 覆盖整个查询语法（Everything 官方行为）；支持 path: / case: 前缀
+  // regex: overrides the entire query syntax (official Everything behavior); supports path: / case: prefixes
   const rxPrefix = q.match(/^(?:(path|nopath|case|nocase):\s*)*regex:/i)
   if (rxPrefix && !q.startsWith('"')) {
     const head = q.slice(0, rxPrefix[0].length - 'regex:'.length)

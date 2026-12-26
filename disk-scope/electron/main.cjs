@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-// Electron 原型壳：内嵌扫描服务 + 加载 Vite 前端
-// 后续替换 Tauri 时，前端 src/ 无需改动，只换这一层与扫描引擎。
+// Electron prototype shell: embeds the scan service + loads the Vite frontend
+// When switching to Tauri, src/ needs no changes — only this shell and the scan engine are replaced.
 const { app, BrowserWindow, shell } = require('electron')
 const path = require('node:path')
 
@@ -13,7 +13,7 @@ function startServer() {
     const { server: s } = require('../server/scan-server.cjs')
     server = s
   } catch (e) {
-    console.error('[diskscope] 扫描服务启动失败:', e.message)
+    console.error('[diskscope] Failed to start scan service:', e.message)
   }
 }
 
@@ -23,7 +23,7 @@ function createWindow() {
     height: 900,
     minWidth: 1100,
     minHeight: 700,
-    title: 'DiskScope · 磁盘空间分析',
+    title: 'DiskScope · Disk Space Analyzer',
     backgroundColor: '#14171c',
     webPreferences: {
       contextIsolation: true,

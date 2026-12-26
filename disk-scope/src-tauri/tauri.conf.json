@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "DiskScope · 磁盘空间分析",
+        "title": "DiskScope · Disk Space Analyzer",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

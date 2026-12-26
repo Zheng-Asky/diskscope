@@ -30,7 +30,7 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
   const big = useMemo(() => collectBigFiles(result), [result])
   const temps = useMemo(() => collectTempFiles(result.root), [result])
 
-  // 默认每组保留第一个
+  // Keep the first item of each group by default
   useEffect(() => {
     const k: Record<string, string> = {}
     for (const g of activeDups) k[g.hash] = g.files[0]
@@ -52,7 +52,7 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
   const tempBytes = temps.reduce((s, x) => s + x.node.total, 0)
   const bigBytes = big.reduce((s, f) => s + f.size, 0)
 
-  // 在树中按路径找节点（用于定位）
+  // Find a node in the tree by path (for locating)
   const locatePath = (path: string) => {
     const find = (n: FileNode): FileNode | null => {
       if (n.path === path) return n

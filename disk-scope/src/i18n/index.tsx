@@ -48,7 +48,7 @@ export function detectLocale(): Locale {
   try {
     const saved = localStorage.getItem(STORAGE_KEY) as Locale | null
     if (saved && saved in DICTIONARIES) return saved
-  } catch { /* 忽略存储不可用 */ }
+  } catch { /* ignore when storage is unavailable */ }
   const nav = (typeof navigator !== 'undefined' ? navigator.language : '') || ''
   const lower = nav.toLowerCase()
   if (lower.startsWith('zh')) {
@@ -67,12 +67,12 @@ let activeDict: Messages = DICTIONARIES[activeLocale]
 function applyLocale(locale: Locale) {
   activeLocale = locale
   activeDict = DICTIONARIES[locale]
-  try { localStorage.setItem(STORAGE_KEY, locale) } catch { /* 忽略 */ }
+  try { localStorage.setItem(STORAGE_KEY, locale) } catch { /* ignore */ }
   if (typeof document !== 'undefined') document.documentElement.lang = locale
 }
 applyLocale(activeLocale)
 
-/** 非 React 模块（如报告生成、治理规则）也可直接调用 */
+/** Also callable from non-React modules (e.g. report generation, governance rules) */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
   let s = activeDict[key] ?? zhCN[key] ?? key
   if (vars) {

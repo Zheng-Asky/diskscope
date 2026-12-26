@@ -23,7 +23,7 @@ interface Props {
   onCleanup?: (n: FileNode) => void
 }
 
-// 方块图：等距方格按大小排序，颜色编码类型/目录，悬停显示占比
+// Block view: equal-sized cells sorted by size, color-coded by type/directory, hover shows share
 export default function BlockView({ root, onSelect, onDrill, selectedId, filterCategory, onCleanup }: Props) {
   const { t } = useI18n()
   const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
@@ -72,7 +72,7 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
       </div>
       {items.length === 0 && <div className="block-empty">{t('view.noMatch')}</div>}
 
-      {/* 悬浮名称卡片：跟随鼠标，替代原生 title */}
+      {/* Floating name card following the pointer, replacing the native title tooltip */}
       {hover && (
         <div className="float-tip" style={{
           left: Math.min(hover.x + 14, window.innerWidth - 210),

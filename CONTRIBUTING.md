@@ -3,88 +3,86 @@ Copyright (c) 2026 Asky Zheng. All rights reserved.
 Licensed under the MIT License (see LICENSE).
 -->
 
-# 参与 DiskScope 共建
+# Contributing to DiskScope
 
-[English](./CONTRIBUTING.en.md) | 中文
+Thanks for helping make DiskScope better! This guide gets your dev environment running, explains the key boundaries, and helps you land your first PR.
 
-感谢你愿意让 DiskScope 变得更好！这份指南帮你从零跑通开发环境、了解代码边界，并顺利提交第一个 PR。
+## 1. Development Environment
 
-## 1. 开发环境
-
-| 工具 | 版本 | 说明 |
+| Tool | Version | Notes |
 |---|---|---|
-| Windows | 10 / 11 | 当前引擎面向 NTFS / Win32 API |
-| Node.js | 20+ | 前端与 Vite 构建 |
-| Rust | 1.75+（rustup） | Tauri 2 与 MFT 扫描引擎 |
-| WebView2 | 系统自带 | Win11 已内置，Win10 需安装 Evergreen Runtime |
+| Windows | 10 / 11 | Engine targets NTFS / Win32 APIs |
+| Node.js | 20+ | Frontend & Vite build |
+| Rust | 1.75+ (rustup) | Tauri 2 & MFT scanning engine |
+| WebView2 | Built-in | Included in Windows 11; install Evergreen Runtime on Win10 |
 
-国内网络可配置 Rust 镜像：
+If you are behind a network that needs a Rust mirror:
 
 ```bash
 export RUSTUP_DIST_SERVER=https://rsproxy.cn
 export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
-# ~/.cargo/config.toml 中配置 rsproxy-sparse
+# Configure rsproxy-sparse in ~/.cargo/config.toml
 ```
 
-## 2. 本地运行与验证
+## 2. Run & Verify Locally
 
 ```bash
 cd disk-scope
 npm install
-npm run tauri:dev        # 桌面开发模式
-npm run test:search      # 检索回归测试（59 项断言）
+npm run tauri:dev        # desktop dev mode
+npm run test:search      # search regression tests (59 assertions)
 npm run build            # tsc -b + vite build
-npm run tauri:build      # 生产 exe
+npm run tauri:build      # production exe
 ```
 
-> 只在改前端时可用 `npm run dev:server` + `npm run dev` 走浏览器模式，无需 Rust 工具链。
+> Frontend-only work? Use `npm run dev:server` + `npm run dev` for browser mode — no Rust toolchain needed.
 
-## 3. 代码结构
+## 3. Code Layout
 
 ```
 disk-scope/
-├── src/                  React + TypeScript 前端
-│   ├── everything-query.ts   Everything 风格查询引擎（词法/语法/谓词）
-│   ├── search.ts             索引构建与统一筛选入口
-│   ├── api.ts                Tauri invoke / Node HTTP 双模式适配
-│   ├── App.tsx               全局状态与模块联动
-│   └── components/           三视图、检索、清理、报告、快照等面板
-├── src-tauri/src/        Rust 核心
-│   ├── engine/mft.rs         NTFS $MFT 直读
-│   ├── engine/walker.rs      标准权限递归遍历
-│   ├── commands.rs           Tauri commands 契约
-│   ├── cleanup.rs            回收站清理 + 路径白名单
+├── src/                  React + TypeScript frontend
+│   ├── everything-query.ts   Everything-style query engine (lexer/parser/predicates)
+│   ├── search.ts             index building & unified criteria compilation
+│   ├── api.ts                Tauri invoke / Node HTTP adapter
+│   ├── App.tsx               global state & module coordination
+│   └── components/           three visualizations, search, cleanup, reports, snapshots
+├── src-tauri/src/        Rust core
+│   ├── engine/mft.rs         NTFS $MFT direct read
+│   ├── engine/walker.rs      standard-privilege recursive fallback
+│   ├── commands.rs           Tauri command contract
+│   ├── cleanup.rs            Recycle Bin cleanup + path whitelist
 │   └── ...
-└── tests/search.test.mjs 检索回归测试
+└── tests/search.test.mjs search regression tests
 ```
 
-**重要契约**：`src/types.ts` 中的 `FileNode` / `ScanResult` / `Snapshot` 是前后端数据契约。改动字段须同步更新 Rust `src-tauri/src/models.rs` 与 Node `server/scan-engine.cjs`，并确保旧快照仍可载入。
+**Important contract**: `FileNode` / `ScanResult` / `Snapshot` in `src/types.ts` are shared between frontend and backends. Changing a field requires updating Rust `src-tauri/src/models.rs` and Node `server/scan-engine.cjs`, while keeping existing snapshots loadable.
 
-## 4. 提交与 PR 规范
+## 4. Commit & PR Guidelines
 
-1. 从 `main` 拉取最新代码，创建语义化分支：`feat/xxx`、`fix/xxx`、`docs/xxx`、`refactor/xxx`。
-2. Commit Message 使用 Conventional Commits：`feat: 支持...`、`fix: 修复...`、`docs: 补充...`、`test: 增加...`。
-3. 提交前至少跑通：
+1. Branch off `main` with a semantic name: `feat/...`, `fix/...`, `docs/...`, `refactor/...`.
+2. Use Conventional Commits: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`.
+3. Before opening a PR, verify:
    ```bash
    npm run test:search && npm run build
    ```
-   涉及 Rust 时再跑 `cd src-tauri && cargo build --release`。
-4. PR 描述请写明：**动机 / 改动 / 验证方式 / 截图（UI 改动）**，并关联 Issue（如 `Closes #12`）。
-5. 保持改动聚焦：一个 PR 解决一个问题；大改动请先开 Issue 讨论方案。
+   For Rust changes also run `cd src-tauri && cargo build --release`.
+4. In the PR description include: **motivation / changes / how to verify / screenshots (for UI changes)** and reference related issues (`Closes #12`).
+5. Keep PRs focused: one issue per PR. Discuss larger designs in an Issue first.
 
-## 5. 安全红线（务必阅读）
+## 5. Safety Rules (Read Carefully)
 
-DiskScope 涉及真实文件删除，以下规则不可放宽：
+DiskScope deletes real files. These rules are non-negotiable:
 
-- 任何清理入口必须经过风险分级与用户二次确认；
-- 桌面版删除必须走 `SHFileOperationW + FOF_ALLOWUNDO`（移入回收站，可还原），**禁止直接永久删除**；
-- 不得放宽 `cleanup.rs` 中的系统目录与路径白名单保护；
-- 不得把本机真实扫描快照（`server/snapshots/`）、个人路径或凭据提交到仓库（已由 `.gitignore` 排除）。
+- Every cleanup path must go through risk grading and explicit user confirmation;
+- Desktop cleanup **must** use `SHFileOperationW + FOF_ALLOWUNDO` (Recycle Bin, recoverable) — never permanent deletion;
+- Never relax the system-directory or path whitelist protections in `cleanup.rs`;
+- Never commit local scan snapshots (`server/snapshots/`), personal paths, or credentials (excluded by `.gitignore`).
 
-## 6. 行为准则
+## 6. Code of Conduct
 
-尊重每一位贡献者，聚焦技术与事实，不做人身攻击。详见 [社区行为准则](./CODE_OF_CONDUCT.md)。
+Be respectful, technical, and constructive. See [Code of Conduct](./CODE_OF_CONDUCT.md).
 
-## 7. 找不到切入点？
+## 7. Where to Start
 
-先看 [README 中的 Good First Issues 表](./README.md#-一起把-diskscope-做成更好用的开源工具)，或直接开 Issue 打上 `good first issue` / `discussion` 标签， maintainer 会协助你定位。
+Check the [Good First Issues table in the README](./README.md#-build-diskscope-with-us), or open an Issue labeled `good first issue` / `discussion` — maintainers will help you get oriented.

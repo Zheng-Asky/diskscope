@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-//! 报告中心：生成自包含 HTML 报告（内嵌 CSS，无外部依赖）
-//! 前端拿到 HTML 字符串后可导出 .html 文件、或打印另存为 PDF
+//! Report center: generate self-contained HTML reports (embedded CSS, no external dependencies)
+//! The frontend receives the HTML string and exports it as .html or prints to PDF
 use crate::models::{DiffEntry, ScanResult};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,7 +22,7 @@ fn esc(s: &str) -> String {
 
 fn now_str() -> String {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    // 简易 UTC 时间格式化（报告里够用）
+    // Simple UTC time formatter (sufficient for reports)
     let days = secs / 86400;
     let rem = secs % 86400;
     let (y, m, d) = civil_from_days(days as i64);
@@ -67,77 +67,77 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; padding: 0; max-width: none; } }
 "#;
 
-/// 生成完整 HTML 报告
+/// Generate a complete HTML report
 pub fn generate_html(result: &ScanResult, diff: Option<&[DiffEntry]>) -> String {
     let mut h = String::new();
     h.push_str("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">");
-    h.push_str("<title>DiskScope 磁盘空间分析报告</title><style>");
+    h.push_str("<title>DiskScope Disk Space Analysis Report</title><style>");
     h.push_str(CSS);
     h.push_str("</style></head><body><div class=\"page\">");
 
-    h.push_str("<h1>DiskScope 磁盘空间分析报告</h1>");
-    let engine = if result.meta.engine.is_empty() { "磁盘遍历" } else { &result.meta.engine };
-    h.push_str(&format!("<div class=\"subtitle\">磁盘 {} · 生成于 {} · 引擎 {}</div>",
+    h.push_str("<h1>DiskScope Disk Space Analysis Report</h1>");
+    let engine = if result.meta.engine.is_empty() { "Disk traversal" } else { &result.meta.engine };
+    h.push_str(&format!("<div class=\"subtitle\">Disk {} · Generated {} · Engine {}</div>",
         esc(&result.meta.drive), now_str(), esc(engine)));
 
-    // 概览
-    h.push_str("<h2>一、扫描概览</h2><div class=\"stats\">");
+    // Overview
+    h.push_str("<h2>1. Scan Overview</h2><div class=\"stats\">");
     let total = result.meta.total_bytes;
     for (label, value) in [
-        ("已用空间", fmt_bytes(total)),
-        ("文件总数", result.meta.file_count.to_string()),
-        ("文件夹数", result.meta.dir_count.to_string()),
-        ("扫描耗时", format!("{} ms", result.meta.duration_ms)),
+        ("Used space", fmt_bytes(total)),
+        ("Total files", result.meta.file_count.to_string()),
+        ("Total folders", result.meta.dir_count.to_string()),
+        ("Scan duration", format!("{} ms", result.meta.duration_ms)),
     ] {
         h.push_str(&format!("<div class=\"stat\"><div class=\"label\">{}</div><div class=\"value\">{}</div></div>", label, value));
     }
     h.push_str("</div>");
 
-    // 类型分布
-    h.push_str("<h2>二、文件类型分布</h2><table><thead><tr><th>类型</th><th>占用</th><th>文件数</th><th style=\"width:40%\">占比</th></tr></thead><tbody>");
+    // Category breakdown
+    h.push_str("<h2>2. File Type Breakdown</h2><table><thead><tr><th>Type</th><th>Size</th><th>Files</th><th style=\"width:40%\">Share</th></tr></thead><tbody>");
     let stats_total: u64 = result.type_stats.iter().map(|s| s.bytes).sum();
     for s in &result.type_stats {
         let pct = if stats_total > 0 { s.bytes as f64 / stats_total as f64 * 100.0 } else { 0.0 };
         let cat = match s.category.as_str() {
-            "video" => "视频", "image" => "图片", "document" => "文档", "archive" => "压缩包",
-            "code" => "代码", "system" => "系统", "audio" => "音频", _ => "其他",
+            "video" => "Video", "image" => "Image", "document" => "Document", "archive" => "Archive",
+            "code" => "Code", "system" => "System", "audio" => "Audio", _ => "Other",
         };
         h.push_str(&format!("<tr><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td><span class=\"bar\" style=\"width:{}px\"></span>{:.1}%</td></tr>",
             cat, fmt_bytes(s.bytes), s.count, (pct * 2.0).max(1.0) as i32, pct));
     }
     h.push_str("</tbody></table>");
 
-    // Top 大文件
-    h.push_str("<h2>三、最大的文件（Top 20）</h2><table><thead><tr><th>#</th><th>文件名</th><th>大小</th><th>路径</th></tr></thead><tbody>");
+    // Top largest files
+    h.push_str("<h2>3. Largest Files (Top 20)</h2><table><thead><tr><th>#</th><th>Name</th><th>Size</th><th>Path</th></tr></thead><tbody>");
     for (i, f) in result.top_files.iter().take(20).enumerate() {
         let cat = f.category.as_str();
         h.push_str(&format!("<tr><td>{}</td><td>{}</td><td class=\"num\">{}</td><td style=\"font-size:11px;color:#6b7a90;word-break:break-all\">{}</td></tr>",
             i + 1, esc(&f.name), fmt_bytes(f.size), esc(&f.path)));
         let _ = cat;
     }
-    if result.top_files.is_empty() { h.push_str("<tr><td colspan=\"4\" style=\"color:#98a5b8\">无超过 50MB 的文件</td></tr>"); }
+    if result.top_files.is_empty() { h.push_str("<tr><td colspan=\"4\" style=\"color:#98a5b8\">No files larger than 50MB</td></tr>"); }
     h.push_str("</tbody></table>");
 
-    // 快照对比
+    // Snapshot diff
     if let Some(entries) = diff {
-        h.push_str("<h2>四、快照对比变化</h2><table><thead><tr><th>类型</th><th>名称</th><th>变化量</th><th>路径</th></tr></thead><tbody>");
+        h.push_str("<h2>4. Snapshot Differences</h2><table><thead><tr><th>Kind</th><th>Name</th><th>Delta</th><th>Path</th></tr></thead><tbody>");
         for e in entries.iter().take(40) {
-            let label = match e.kind.as_str() { "added" => "新增", "grown" => "增长", "shrunk" => "减少", _ => "移除" };
+            let label = match e.kind.as_str() { "added" => "Added", "grown" => "Grown", "shrunk" => "Shrunk", _ => "Removed" };
             h.push_str(&format!("<tr><td><span class=\"badge {}\">{}</span></td><td>{}</td><td class=\"num\">{}{}</td><td style=\"font-size:11px;color:#6b7a90;word-break:break-all\">{}</td></tr>",
                 e.kind, label, esc(&e.name), if e.delta > 0 { "+" } else { "" }, fmt_bytes(e.delta.unsigned_abs()), esc(&e.path)));
         }
-        if entries.is_empty() { h.push_str("<tr><td colspan=\"4\" style=\"color:#98a5b8\">无显著变化</td></tr>"); }
+        if entries.is_empty() { h.push_str("<tr><td colspan=\"4\" style=\"color:#98a5b8\">No significant changes</td></tr>"); }
         h.push_str("</tbody></table>");
     }
 
-    h.push_str("<div class=\"footer\">由 DiskScope 生成 · 本报告为静态快照，不包含实时数据</div>");
+    h.push_str("<div class=\"footer\">Generated by DiskScope · Static snapshot, no live data included</div>");
     h.push_str("</div></body></html>");
     h
 }
 
-/// 生成 CSV 文件清单
+/// Generate a CSV file listing
 pub fn generate_csv(result: &ScanResult) -> String {
-    let mut out = String::from("路径,名称,类型,大小(字节),文件数,修改时间(ms)\n");
+    let mut out = String::from("Path,Name,Type,Size (bytes),File count,Modified (ms)\n");
     fn walk(n: &crate::models::FileNode, out: &mut String) {
         out.push_str(&format!("{},{},{},{},{},{}\n",
             n.path.replace('"', "\"\""), n.name.replace('"', "\"\""),

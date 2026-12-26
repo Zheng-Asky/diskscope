@@ -5,7 +5,7 @@ import type { FileNode, FileCategory, ScanResult } from './types'
 import { CATEGORY_COLOR_INDEX } from './types'
 import type { MessageKey } from './i18n'
 
-// 临时/缓存文件规则库
+// Temp / cache file rule set
 const TEMP_EXTS = new Set(['tmp', 'temp', 'log', 'cache', 'bak', 'old', 'swp', 'swo', 'dmp', 'etl', 'gid', 'part', 'crdownload'])
 const TEMP_NAMES = [/^~ \$/, /^~\$/, /^thumbs\.db$/i, /^desktop\.ini$/i, /^\.DS_Store$/i, /^npm-debug\.log$/i]
 const TEMP_PATH_PARTS = ['\\temp\\', '\\tmp\\', '\\cache\\', '\\appdata\\local\\temp\\', '\\recycle.bin\\', '\\.cache\\', '\\node_modules\\.cache\\']
@@ -27,7 +27,7 @@ function isTemp(n: FileNode): { reason: MessageKey; ext?: string } | null {
   return null
 }
 
-// 遍历整棵树收集临时文件
+// Walk the entire tree to collect temp files
 export function collectTempFiles(root: FileNode): TempFile[] {
   const out: TempFile[] = []
   const visit = (n: FileNode) => {
@@ -39,7 +39,7 @@ export function collectTempFiles(root: FileNode): TempFile[] {
   return out.sort((a, b) => b.node.total - a.node.total)
 }
 
-// 大文件清单（Top N，来自扫描统计，可定位）
+// Largest files list (top N, from scan statistics, locatable)
 export interface BigFile {
   path: string
   name: string
@@ -56,10 +56,10 @@ export function collectBigFiles(result: ScanResult, minBytes = 10 * 1024 * 1024)
     .sort((a, b) => b.size - a.size)
 }
 
-// 重复文件组：每组选择保留项后返回待清理路径
+// Duplicate file groups: select a keeper per group and return the paths to clean up
 export function duplicateCleanupPaths(
   groups: { hash: string; size: number; files: string[] }[],
-  keep: Record<string, string>, // group hash -> 保留的文件路径
+  keep: Record<string, string>, // group hash -> path of the file to keep
 ): { paths: string[]; bytes: number } {
   const paths: string[] = []
   let bytes = 0

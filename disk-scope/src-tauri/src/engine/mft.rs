@@ -1,13 +1,13 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-//! NTFS MFT 直读引擎（WizTree 同类方案）
-//! 原理：以管理员权限打开卷 \\.\X:，通过 FSCTL_GET_NTFS_VOLUME_DATA 拿到
-//! $MFT 的起始簇、每记录字节数、有效长度；批量顺序读取整个 MFT 数据区，
-//! 逐条解析 FILE 记录的 $STANDARD_INFORMATION / $FILE_NAME / $DATA 属性，
-//! 重建目录树。相比逐目录遍历，省去目录递归与海量 syscall，速度接近 WizTree。
+//! NTFS MFT direct-read engine (same approach as WizTree)
+//! How it works: open volume \\.\X: with administrator privileges, use FSCTL_GET_NTFS_VOLUME_DATA to get
+//! the $MFT starting cluster, bytes per record, and valid length; read the entire MFT data area sequentially in batches,
+//! parse $STANDARD_INFORMATION / $FILE_NAME / $DATA attributes of each FILE record,
+//! and rebuild the directory tree. Compared with per-directory traversal, it avoids recursion and massive syscalls, approaching WizTree speed.
 //!
-//! 权限不足（非管理员）时返回 Err，由 engine::scan 自动降级到递归遍历。
+//! Returns Err without administrator privileges; engine::scan automatically falls back to recursive traversal.
 use crate::models::{FileCategory, FileNode, TopFile};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -21,7 +21,7 @@ use windows::core::PCWSTR;
 
 const FSCTL_GET_NTFS_VOLUME_DATA: u32 = 0x000900c8;
 
-// NTFS_VOLUME_DATA_BUFFER (MS-FSCC 2.1.2)，前 96 字节
+// NTFS_VOLUME_DATA_BUFFER (MS-FSCC 2.1.2), first 96 bytes
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct NtfsVolumeData {
@@ -63,7 +63,7 @@ pub struct MftEntry {
     pub mtime: u64,
 }
 
-/// 修复 MFT 记录的 USA（Update Sequence Array），返回可安全解析的副本
+/// Fix the USA (Update Sequence Array) of an MFT record and return a safely parsable copy
 fn fixup_record(record: &[u8]) -> Vec<u8> {
     if record.len() < 48 || &record[0..4] != b"FILE" { return Vec::new() }
     let usa_offset = u16::from_le_bytes([record[4], record[5]]) as usize;
@@ -72,7 +72,7 @@ fn fixup_record(record: &[u8]) -> Vec<u8> {
 
     let mut buf = record.to_vec();
     let sector_size = 512usize;
-    // USA[0] 是序列号，之后每 2 字节是对应扇区末尾 2 字节的原始数据
+    // USA[0] is the sequence number; each following 2 bytes hold the original last 2 bytes of the corresponding sector
     for i in 0..(usa_count - 1) {
         let end = (i + 1) * sector_size - 2;
         if end + 2 > buf.len() { break }
@@ -84,7 +84,7 @@ fn fixup_record(record: &[u8]) -> Vec<u8> {
     buf
 }
 
-/// 解析一条 MFT FILE 记录，提取文件名、父引用、大小、时间、是否目录
+/// Parse one MFT FILE record: extract filename, parent reference, size, timestamp, and directory flag
 fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
     if buf.len() < 48 || &buf[0..4] != b"FILE" { return None }
     let flags = u16::from_le_bytes([buf[22], buf[23]]);
@@ -107,14 +107,14 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
         let non_resident = buf[offset + 8] != 0;
         let name_len = buf[offset + 9] as usize;
 
-        // 只处理未命名属性
+        // Only process unnamed attributes
         if name_len == 0 {
             match attr_type {
                 0x10 => { // $STANDARD_INFORMATION
                     if !non_resident {
                         let c = offset + u16::from_le_bytes([buf[offset+20], buf[offset+21]]) as usize;
                         if c + 32 <= buf.len() {
-                            // 修改时间在 +0x18
+                            // Modified time at +0x18
                             let ft = i64::from_le_bytes(buf[c+0x18..c+0x20].try_into().ok()?);
                             mtime = filetime_to_unix_ms(ft);
                         }
@@ -134,7 +134,7 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
                                     .map(|x| u16::from_le_bytes([x[0], x[1]]))
                                     .collect();
                                 let nm = String::from_utf16_lossy(&w);
-                                // 优先 Win32 (ns=1) 或 Win32&DOS (ns=3)，避免 DOS 8.3 短名
+                                // Prefer Win32 (ns=1) or Win32&DOS (ns=3) to avoid DOS 8.3 short names
                                 let prefer = ns == 1 || ns == 3;
                                 if name.is_none() || (prefer && !nm.contains('~')) {
                                     name = Some(nm);
@@ -146,7 +146,7 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
                 }
                 0x80 => { // $DATA
                     if non_resident {
-                        // 数据大小（Real Size）在 +0x28
+                        // Real data size at +0x28
                         if offset + 0x30 <= buf.len() {
                             data_size = u64::from_le_bytes(buf[offset+0x28..offset+0x30].try_into().ok()?);
                         }
@@ -162,7 +162,7 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
     }
 
     let name = name?;
-    // 过滤系统元数据文件与无意义记录
+    // Filter system metadata files and meaningless records
     if name.starts_with('$') && name != "$MFT" { return None }
     Some(MftEntry {
         file_ref: record_num,
@@ -174,7 +174,7 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
     })
 }
 
-/// MFT 直读：批量读取 $MFT 数据区
+/// Direct MFT read: batch-read the $MFT data area
 fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
     let path = format!(r"\\.\{}", volume.trim_end_matches('\\'));
     let wpath = wide(&path);
@@ -188,10 +188,10 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
             FILE_ATTRIBUTE_NORMAL,
             None,
         )
-    }.map_err(|e| format!("打开卷 {} 失败（需管理员权限）: {}", path, e))?;
-    if handle.is_invalid() { return Err("卷句柄无效".into()) }
+    }.map_err(|e| format!("Failed to open volume {} (administrator privileges required): {}", path, e))?;
+    if handle.is_invalid() { return Err("Invalid volume handle".into()) }
 
-    // 获取卷布局
+    // Retrieve volume layout
     let mut vd: NtfsVolumeData = unsafe { std::mem::zeroed() };
     let mut ret = 0u32;
     let ok = unsafe {
@@ -207,18 +207,18 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
     };
     if ok.is_err() {
         unsafe { let _ = windows::Win32::Foundation::CloseHandle(handle); }
-        return Err("FSCTL_GET_NTFS_VOLUME_DATA 失败".into());
+        return Err("FSCTL_GET_NTFS_VOLUME_DATA failed".into());
     }
     if vd.bytes_per_mft_record == 0 || vd.mft_valid_data_length == 0 {
         unsafe { let _ = windows::Win32::Foundation::CloseHandle(handle); }
-        return Err("卷布局无效".into());
+        return Err("Invalid volume layout".into());
     }
 
     let record_size = vd.bytes_per_mft_record as u64;
     let mft_offset = vd.mft_start_lcn * vd.bytes_per_cluster as u64;
     let total_records = vd.mft_valid_data_length / record_size;
 
-    // 批量读取：每次 4MB，覆盖多条记录
+    // Batch read: 4MB per chunk, covering multiple records
     let chunk_records = (4 * 1024 * 1024) / record_size as usize;
     let mut buf = vec![0u8; chunk_records * record_size as usize];
     let mut entries = Vec::new();
@@ -228,7 +228,7 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
         let this_chunk = ((total_records - record_num) as usize).min(chunk_records);
         let bytes = this_chunk * record_size as usize;
 
-        // 定位到 MFT 当前块
+        // Seek to the current MFT chunk
         let pos = (mft_offset + record_num * record_size) as i64;
         unsafe {
             if SetFilePointerEx(handle, pos, None, windows::Win32::Storage::FileSystem::FILE_BEGIN).is_err() { break }
@@ -250,10 +250,10 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
     }
 
     unsafe { let _ = windows::Win32::Foundation::CloseHandle(handle); }
-    if entries.is_empty() { Err("MFT 解析无结果".into()) } else { Ok(entries) }
+    if entries.is_empty() { Err("MFT parsing returned no results".into()) } else { Ok(entries) }
 }
 
-/// 由 MFT 记录重建目录树
+/// Rebuild the directory tree from MFT records
 fn build_tree(entries: Vec<MftEntry>, drive: &str) -> (FileNode, Vec<TopFile>, u64) {
     let mut children_map: HashMap<u64, Vec<usize>> = HashMap::new();
     for (i, e) in entries.iter().enumerate() {
@@ -307,7 +307,7 @@ fn build_tree(entries: Vec<MftEntry>, drive: &str) -> (FileNode, Vec<TopFile>, u
     (root, top, dir_count)
 }
 
-/// MFT 直读入口：返回 (root, top, file_count, dir_count, engine_label)
+/// MFT direct-read entry: returns (root, top, file_count, dir_count, engine_label)
 pub fn scan_mft(drive: &str, max_files: usize) -> Result<(FileNode, Vec<TopFile>, u64, u64, String), String> {
     let started = Instant::now();
     let mut entries = read_mft(drive)?;
@@ -315,6 +315,6 @@ pub fn scan_mft(drive: &str, max_files: usize) -> Result<(FileNode, Vec<TopFile>
     let (root, top, dir_count) = build_tree(entries, drive);
     let file_count = root.file_count;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let label = format!("MFT 直读 · {}ms", duration_ms);
+    let label = format!("MFT direct read · {}ms", duration_ms);
     Ok((root, top, file_count, dir_count, label))
 }

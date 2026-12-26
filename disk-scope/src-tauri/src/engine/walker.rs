@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-//! 递归遍历降级引擎（MFT 不可用时使用）
-//! 对齐 Node 原型逻辑：目录遍历、类型聚合、Top N、重复文件预筛
+//! Recursive traversal fallback engine (used when MFT is unavailable)
+//! Mirrors the Node prototype logic: directory walk, category aggregation, top N, duplicate pre-filter
 use crate::models::{FileCategory, FileNode, TopFile};
 use std::collections::HashMap;
 use std::fs;
@@ -112,7 +112,7 @@ fn prune(node: &mut FileNode, max_children: usize) {
             let fc: u64 = rest.iter().map(|c| c.file_count).sum();
             let n = rest.len();
             kids.push(FileNode {
-                id: format!("{}::__others__", node.path), name: format!("其他 {} 项", n),
+                id: format!("{}::__others__", node.path), name: format!("Other {} items", n),
                 path: node.path.clone(), node_type: "dir".into(), size: 0, total,
                 file_count: fc, mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
             });

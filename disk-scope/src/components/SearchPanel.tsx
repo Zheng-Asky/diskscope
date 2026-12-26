@@ -21,8 +21,8 @@ interface Props {
 }
 
 const CATS: FileCategory[] = ['video', 'image', 'document', 'archive', 'code', 'system', 'audio', 'other']
-const ROW_H = 44       // 结果行高（px，含路径副行）
-const VIEW_H = 264     // 结果视口高度
+const ROW_H = 44       // Result row height (px, includes path subtitle)
+const VIEW_H = 264     // Result viewport height
 const LIMIT = 500
 const QUICK = ['file:', 'folder:', 'path:', 'ext:png;jpg', 'size:>10mb', 'dm:7days', '*.png | *.jpg', '!tmp', '!.', '<*.png | *.jpg>']
 
@@ -41,14 +41,14 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   const timerRef = useRef<number | null>(null)
   const set = (patch: Partial<SearchCriteria>) => onCriteriaChange({ ...criteria, ...patch })
 
-  // 预建索引：外部传入时复用 App 的索引，root 不变时只建一次
+  // Prebuilt index: reuse App's index when provided; build only once while root is unchanged
   const ownIndex = useMemo(() => buildIndex(root), [root])
   const index = externalIndex || ownIndex
 
-  // 实时校验 Everything 查询语法
+  // Validate Everything query syntax live
   const syntaxError = useMemo(() => checkQuerySyntax(textInput), [textInput])
 
-  // 外部条件变化（清空/智能文件夹套用）时同步输入框
+  // Sync the input box when criteria change externally (clear / apply saved folder)
   useEffect(() => { setTextInput(criteria.text) }, [criteria.text])
 
   const applyText = (value: string, immediate = false) => {
@@ -61,7 +61,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
     }, 150)
   }
 
-  // 文本输入防抖 150ms：避免每敲一个键都全量搜索；回车立即生效
+  // Debounce text input by 150ms: avoid a full scan per keystroke; Enter applies immediately
   useEffect(() => {
     if (textInput === criteria.text) return
     applyText(textInput)
@@ -69,7 +69,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textInput])
 
-  // 搜索 + 计时 + 语法错误 + 准确匹配总数
+  // Search + timing + syntax error + exact match count
   const outcome = useMemo(() => {
     if (!hasCriteria(criteria)) return { hits: [], totalMatches: 0, truncated: false, error: null, elapsed: 0 }
     return searchIndexDetailed(index, criteria, LIMIT)
@@ -83,10 +83,10 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
     return arr
   }, [outcome.hits, sortMode, locale])
 
-  // 条件变化时回到结果顶部
+  // Reset to the top of results when criteria change
   useEffect(() => { setScrollTop(0) }, [criteria, sortMode])
 
-  // 虚拟滚动：只渲染可见行 + 缓冲
+  // Virtual scrolling: render visible rows plus a small buffer
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 3)
   const end = Math.min(hits.length, start + Math.ceil(VIEW_H / ROW_H) + 6)
   const visible = hits.slice(start, end)

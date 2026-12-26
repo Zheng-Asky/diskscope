@@ -30,7 +30,7 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const [busy, setBusy] = useState(false)
   const printRef = useRef<HTMLIFrameElement>(null)
 
-  // 前端统一生成报告，保证 HTML / CSV 与当前界面语言完全一致
+  // Generate reports in the frontend so HTML / CSV always match the current UI language
   useEffect(() => {
     setHtml(generateHtmlReport(result, diff || undefined))
   }, [result, diff])

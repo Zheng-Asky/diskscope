@@ -16,14 +16,14 @@ fn drive_root(drive: &str) -> String {
     if d.ends_with(':') { format!("{}\\", d) } else { format!("{}:", d) }
 }
 
-/// 扫描总入口：优先 MFT 直读，失败自动降级到递归遍历
+/// Main scan entry: try MFT direct read first, fall back to recursive traversal on failure
 pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize) -> ScanResult {
     let drive = drive_root(drive);
     let mft_result = mft::scan_mft(&drive, max_files);
 
     match mft_result {
         Ok((root, top_files, file_count, dir_count, engine_label)) => {
-            // MFT 成功：类型统计从树重算
+            // MFT succeeded: recompute category stats from the tree
             fn collect(n: &FileNode, m: &mut std::collections::HashMap<FileCategory, (u64, u64)>) {
                 if n.node_type == "file" {
                     let e = m.entry(n.category).or_insert((0, 0));
@@ -49,7 +49,7 @@ pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize
             }
         }
         Err(_mft_err) => {
-            // 降级：递归遍历
+            // Fallback: recursive traversal
             let (root, top_files, duplicate_groups, ctx, duration) =
                 walker::scan_walk(&drive, max_depth, max_files, max_children);
             let type_stats = walker::take_type_stats(&ctx);
@@ -59,7 +59,7 @@ pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize
                     file_count: ctx.file_count, dir_count: ctx.dir_count,
                     total_bytes: ctx.total_bytes, truncated: ctx.truncated,
                     skipped: ctx.skipped.clone(),
-                    engine: "递归遍历(降级)".into(),
+                    engine: "Recursive traversal (fallback)".into(),
                 },
                 root, type_stats, top_files, duplicate_groups,
             }
@@ -78,7 +78,7 @@ pub fn list_drives() -> Vec<DriveInfo> {
         if total == 0 { continue }
         out.push(DriveInfo {
             name: format!("{}:", letter),
-            label: format!("{} 盘", letter),
+            label: format!("Drive {}", letter),
             total, free,
         });
     }

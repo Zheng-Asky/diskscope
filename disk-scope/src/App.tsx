@@ -23,7 +23,7 @@ import SchedulePanel from './components/SchedulePanel'
 
 type ViewMode = 'treemap' | 'sunburst' | 'block'
 
-// 在树中查找某路径的父节点链（迭代式，避免深目录递归爆栈）
+// Find the parent chain of a path in the tree (iterative to avoid stack overflow on deep directories)
 function findPathChain(root: FileNode, targetPath: string): FileNode[] | null {
   const stack: { node: FileNode; chain: FileNode[] }[] = [{ node: root, chain: [root] }]
   while (stack.length) {
@@ -43,7 +43,7 @@ export default function App() {
   const [drives, setDrives] = useState<DriveInfo[]>([])
   const [drive, setDrive] = useState('')
   const [result, setResult] = useState<ScanResult | null>(null)
-  // 按盘符缓存扫描结果：切换盘符时立即恢复该盘结果，未扫过的盘显示初始态
+  // Cache scan results by drive: switching drives restores the cached result instantly; unscanned drives show the initial state
   const resultCache = useRef<Record<string, ScanResult>>({})
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +59,7 @@ export default function App() {
   const [criteria, setCriteria] = useState<SearchCriteria>({ ...EMPTY_CRITERIA })
   const searchRef = useRef<HTMLInputElement>(null)
   const quickTimer = useRef<number | null>(null)
-  // 全盘检索索引：扫描结果不变则复用，检索面板与列表共用同一索引
+  // Full-volume search index: reuse while the scan result is unchanged; shared by the search panel and list
   const searchIndex: SearchIndex | null = useMemo(() => result ? buildIndex(result.root) : null, [result])
 
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
@@ -96,23 +96,23 @@ export default function App() {
   }, [drive])
 
   const loadSnapshots = useCallback(async () => {
-    try { setSnapshots((await api.snapshots()).snapshots) } catch { /* 首次无快照 */ }
+    try { setSnapshots((await api.snapshots()).snapshots) } catch { /* no snapshots yet */ }
   }, [])
 
-  // 提权重启后自动执行的扫描盘符（一次性）
+  // Drive to scan automatically after an elevated restart (consumed once)
   const autoScanRef = useRef<string | null>(null)
 
   useEffect(() => {
     loadDrives(); loadSnapshots()
     api.isAdmin().then(setIsAdmin).catch(() => setIsAdmin(false))
-    // 提权重启后：读取 --scan 参数，自动扫描
+    // After an elevated restart: read the --scan argument and start scanning
     api.getPendingScan().then((pending) => {
       if (pending) {
         autoScanRef.current = pending
         switchDrive(pending)
       }
     }).catch(() => {})
-    // 定时扫描完成事件：刷新快照库并提示
+    // Scheduled scan completion event: refresh the snapshot library and notify
     if ('__TAURI_INTERNALS__' in window) {
       import('@tauri-apps/api/event').then(({ listen }) => {
         listen<{ message: string; fileCount: number }>('scan-scheduled', (e) => {
@@ -123,7 +123,7 @@ export default function App() {
     }
   }, [])
 
-  // 切换分区：有缓存立即显示该盘扫描结果，未扫描则清空到初始态
+  // Switch partition: show cached result immediately if available, otherwise reset to the initial state
   const switchDrive = useCallback((d: string) => {
     if (!d || d === drive) return
     setDrive(d)
@@ -146,17 +146,17 @@ export default function App() {
     const d = targetDrive || drive
     if (!d || scanning) return
 
-    // 按需提权：Tauri 桌面版、非管理员时，点扫描触发一次系统 UAC 并重启
+    // On-demand elevation: for the Tauri desktop build as a non-admin, Scan triggers one UAC prompt and restarts
     if ('__TAURI_INTERNALS__' in window) {
       const admin = await api.isAdmin().catch(() => false)
       if (!admin) {
         try {
           notify(t('status.elevating'))
           await api.restartAsAdmin(d)
-          // 重启成功后当前进程会被 Rust 端 exit，这里不会继续执行
+          // On successful restart the current process exits on the Rust side, so execution never reaches here
           return
         } catch (e) {
-          // 用户取消 UAC 或提权失败：降级为普通权限扫描，不阻断
+          // User canceled UAC or elevation failed: fall back to a standard-privilege scan without blocking
           notify(t('status.elevateFailed', { msg: (e as Error).message }))
         }
       }
@@ -180,7 +180,7 @@ export default function App() {
     }
   }, [drive, scanning, notify, t])
 
-  // 提权重启后，drive 就绪时自动触发扫描
+  // Automatically trigger a scan after an elevated restart once drive is ready
   useEffect(() => {
     if (autoScanRef.current && drive === autoScanRef.current && !scanning) {
       const target = autoScanRef.current
@@ -216,12 +216,12 @@ export default function App() {
     })
   }, [])
 
-  // 定位到搜索结果：展开其父链并选中
+  // Locate a search result: expand its parent chain and select it
   const locate = useCallback((n: FileNode) => {
     if (!result) return
     const chain = findPathChain(result.root, n.path)
     if (chain) {
-      // 文件是叶子节点：显示其父目录内容，选中该文件
+      // Files are leaf nodes: show the parent directory contents and select the file
       const parentIsFile = n.type === 'file'
       const viewChain = parentIsFile ? chain.slice(0, -1) : chain
       setBreadcrumb(viewChain)
@@ -272,7 +272,7 @@ export default function App() {
     } catch (e) { notify(t('side.loadFailed', { msg: (e as Error).message })) }
   }
 
-  // 删除快照：二次确认后执行，成功后刷新并清理选中态
+  // Delete a snapshot: execute after confirmation, then refresh and clear selection state
   const doDeleteSnap = async () => {
     if (!deleteTarget || deleting) return
     setDeleting(true)
@@ -299,12 +299,12 @@ export default function App() {
       let data: { entries: DiffEntry[] }
       let label: string
       if (compareBase && compareBase !== id) {
-        // 快照互比：基准 → 目标
+        // Snapshot-to-snapshot diff: baseline -> target
         const base = snapshots.find((s) => s.id === compareBase)
         data = await api.diff(compareBase, { b: id })
         label = `${base?.name || t('diff.baseline')} → ${target.name}`
       } else {
-        // 与当前结果对比
+        // Diff against the current result
         if (!result) { notify(t('side.compareNeedScan')); return }
         data = await api.diff(id, { current: result })
         label = `${target.name} → ${t('diff.current')}`
@@ -314,7 +314,7 @@ export default function App() {
     } catch (e) { notify(t('side.compareFailed', { msg: (e as Error).message })) }
   }
 
-  // 加入清理清单（异步检查风险）—— 通用：节点或路径
+  // Add to cleanup list (async risk check) — shared for nodes or paths
   const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string }[]) => {
     const fresh = items.filter((n) => !cleanupItems.some((i) => i.path === n.path))
     if (fresh.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
@@ -346,11 +346,11 @@ export default function App() {
   const onCleanupExecuted = async (res: CleanupResult) => {
     notify(t('cleanup.doneToast', { n: res.succeeded, size: formatBytes(res.freedBytes) }))
     setCleanupItems([])
-    // 清理后自动重新扫描刷新视图
+    // Automatically rescan after cleanup to refresh the view
     if (res.succeeded > 0) window.setTimeout(() => doScan(), 500)
   }
 
-  // 顶栏搜索框：防抖 150ms 同步到检索条件，回车立即生效并打开高级检索面板
+  // Top-bar search box: debounce 150ms into search criteria; Enter applies immediately and opens the advanced panel
   const onQuickSearch = (value: string) => {
     setQuery(value)
     if (quickTimer.current !== null) window.clearTimeout(quickTimer.current)
@@ -587,7 +587,7 @@ export default function App() {
           <InsightPanel selected={selected} result={result}
             onOpenGovernance={() => setShowGovernance(true)}
             onCleanup={(paths) => {
-              // 从 result 树里找到对应节点（用路径匹配）
+              // Find the matching node in the result tree by path
               const nodes: FileNode[] = []
               const find = (n: FileNode) => {
                 if (paths.includes(n.path)) nodes.push(n)
@@ -665,7 +665,7 @@ export default function App() {
         </div>
       )}
 
-      {/* 快照右键菜单 */}
+      {/* Snapshot context menu */}
       {snapMenu && (
         <>
           <div className="ctx-mask" onClick={() => setSnapMenu(null)} onContextMenu={(e) => { e.preventDefault(); setSnapMenu(null) }} />
@@ -677,7 +677,7 @@ export default function App() {
         </>
       )}
 
-      {/* 删除二次确认：明确显示快照名 + 不可恢复警告 */}
+      {/* Delete confirmation: show the snapshot name and an explicit irreversibility warning */}
       {deleteTarget && (
         <div className="modal-mask" onClick={() => !deleting && setDeleteTarget(null)}>
           <div className="modal confirm-delete" onClick={(e) => e.stopPropagation()}>
