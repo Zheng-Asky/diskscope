@@ -5,6 +5,7 @@
 **/src-tauri/target/
 **/src-tauri/gen/
 *.exe
+!DiskScope.exe
 *.msi
 *.appx
 *.pdb
