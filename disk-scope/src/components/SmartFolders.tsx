@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { SearchCriteria } from '../search'
 import { hasCriteria } from '../search'
+import { useI18n } from '../i18n'
 
 const KEY = 'diskscope.smartFolders'
 
@@ -30,6 +31,7 @@ interface Props {
 }
 
 export default function SmartFolders({ current, folders, onApply, onSave, onDelete }: Props) {
+  const { t } = useI18n()
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
 
@@ -44,22 +46,22 @@ export default function SmartFolders({ current, folders, onApply, onSave, onDele
     <>
       {folders.map((f) => (
         <div key={f.id} className="smart-item">
-          <button className="smart-main" onClick={() => onApply(f.criteria)} title="套用此筛选">
+          <button className="smart-main" onClick={() => onApply(f.criteria)} title={t('smart.apply')}>
             <span className="smart-dot">★</span>{f.name}
           </button>
-          <button className="smart-del" onClick={() => onDelete(f.id)} title="删除">×</button>
+          <button className="smart-del" onClick={() => onDelete(f.id)} title={t('smart.delete')}>×</button>
         </div>
       ))}
       {naming ? (
         <div className="smart-naming">
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') doSave(); if (e.key === 'Escape') setNaming(false) }}
-            placeholder="名称" />
-          <button className="btn-icon" onClick={doSave} title="保存">✓</button>
+            placeholder={t('smart.name')} />
+          <button className="btn-icon" onClick={doSave} title={t('smart.save')}>✓</button>
         </div>
       ) : (
         <button className="smart-add" onClick={() => setNaming(true)} disabled={!hasCriteria(current)}
-          title={hasCriteria(current) ? '保存当前检索条件' : '请先设置检索条件'}>+ 保存当前检索</button>
+          title={hasCriteria(current) ? t('smart.saveHint') : t('smart.needCriteria')}>{t('smart.saveCurrent')}</button>
       )}
     </>
   )

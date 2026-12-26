@@ -1,3 +1,5 @@
+import { getLocale } from './i18n'
+
 // DiskScope 共享数据模型 —— 前端与扫描引擎的契约
 // 后续换 Rust 引擎时，只要保持这份结构不变，UI 层零改动
 
@@ -110,7 +112,7 @@ export function formatBytes(n: number): string {
 
 export function formatDate(ts: number): string {
   if (!ts) return '—'
-  return new Date(ts).toLocaleString('zh-CN', {
+  return new Date(ts).toLocaleString(getLocale(), {
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit',
   })

@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef, useEffect } from 'react'
 import type { FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes } from '../types'
+import { useI18n } from '../i18n'
 
 interface Rect { node: FileNode; x: number; y: number; w: number; h: number }
 interface Props {
@@ -104,6 +105,7 @@ function dirColor(depth: number): string {
 }
 
 export default function Treemap({ root, onSelect, onDrill, selectedId, filterCategory, onCleanup }: Props) {
+  const { t } = useI18n()
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 800, h: 480 })
   const [hoverId, setHoverId] = useState<string | null>(null)
@@ -131,7 +133,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
 
   return (
     <div ref={wrapRef} className="treemap-wrap">
-      <svg width={size.w} height={size.h} className="treemap-svg" role="img" aria-label="磁盘空间树状图"
+      <svg width={size.w} height={size.h} className="treemap-svg" role="img" aria-label={t('view.treemap')}
         onMouseLeave={() => setMouse(null)}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
@@ -212,7 +214,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
                 {n.name.length > 24 ? n.name.slice(0, 23) + '…' : n.name}
               </text>
               <text x={10} y={35} className="sb-tip-sub">
-                {formatBytes(n.total)} · {n.fileCount.toLocaleString()} 文件
+                {formatBytes(n.total)} · {n.fileCount.toLocaleString()} {t('view.files')}
               </text>
             </g>
           )

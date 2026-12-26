@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
 import { compileCriteria, makeIndexEntry, type SearchCriteria } from '../search'
+import { useI18n } from '../i18n'
 
 interface Props {
   node: FileNode
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function TreeList({ node, onSelect, onDrill, selectedId, filterCategory, criteria, onCleanup }: Props) {
+  const { t } = useI18n()
   const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const matcher = useMemo(() => criteria ? compileCriteria(criteria) : null, [criteria])
 
@@ -29,10 +31,10 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
   return (
     <div className="tree-list" onMouseLeave={() => setHover(null)}>
       <div className="tree-head">
-        <span>名称</span><span>大小</span><span>文件数</span><span>修改时间</span>
+        <span>{t('view.name')}</span><span>{t('view.size')}</span><span>{t('view.fileCount')}</span><span>{t('view.modified')}</span>
       </div>
       <div className="tree-body">
-        {rows.length === 0 && <div className="empty-row">没有匹配项</div>}
+        {rows.length === 0 && <div className="empty-row">{t('view.noMatch')}</div>}
         {rows.map((n) => {
           const idx = CATEGORY_COLOR_INDEX[n.category]
           return (

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ScanResult, DiffEntry } from '../types'
-import { api } from '../api'
+import { generateHtmlReport, generateCsvReport } from '../report'
+import { useI18n } from '../i18n'
 
 interface Props {
   result: ScanResult
@@ -21,14 +22,14 @@ function download(content: string, filename: string, mime: string) {
 }
 
 export default function ReportPanel({ result, diff, onClose }: Props) {
+  const { t } = useI18n()
   const [html, setHtml] = useState('')
   const [busy, setBusy] = useState(false)
   const printRef = useRef<HTMLIFrameElement>(null)
 
+  // 前端统一生成报告，保证 HTML / CSV 与当前界面语言完全一致
   useEffect(() => {
-    let alive = true
-    api.htmlReport(result, diff || undefined).then((h) => { if (alive) setHtml(h) })
-    return () => { alive = false }
+    setHtml(generateHtmlReport(result, diff || undefined))
   }, [result, diff])
 
   const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
@@ -41,8 +42,7 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const exportCsv = async () => {
     setBusy(true)
     try {
-      const csv = await api.csvReport(result)
-      // BOM 头，Excel 打开中文不乱码
+      const csv = generateCsvReport(result)
       download('\ufeff' + csv, `${base}-files.csv`, 'text/csv;charset=utf-8')
     } finally { setBusy(false) }
   }
@@ -52,7 +52,6 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
     if (!frame || !frame.contentWindow) return
     const win = frame.contentWindow as Window
     win.focus()
-    // 延后一点确保 iframe 文档就绪
     win.print()
   }
 
@@ -60,18 +59,18 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal-report" onClick={(e) => e.stopPropagation()}>
         <div className="report-head">
-          <h3>报告中心</h3>
+          <h3>{t('report.title')}</h3>
           <div className="report-actions">
-            <button className="btn btn-sm" onClick={exportHtml} disabled={!html}>导出 HTML</button>
-            <button className="btn btn-sm" onClick={exportPdf} disabled={!html}>打印 / 另存 PDF</button>
-            <button className="btn btn-sm" onClick={exportCsv} disabled={busy}>{busy ? '生成中…' : '导出 CSV'}</button>
-            <button className="btn-icon" onClick={onClose} title="关闭">×</button>
+            <button className="btn btn-sm" onClick={exportHtml} disabled={!html}>{t('report.exportHtml')}</button>
+            <button className="btn btn-sm" onClick={exportPdf} disabled={!html}>{t('report.printPdf')}</button>
+            <button className="btn btn-sm" onClick={exportCsv} disabled={busy}>{busy ? t('report.generating') : t('report.exportCsv')}</button>
+            <button className="btn-icon" onClick={onClose} title={t('report.close')}>×</button>
           </div>
         </div>
         <div className="report-tip">
-          PDF 导出：点击「打印 / 另存 PDF」后，在弹出的打印对话框中选择「另存为 PDF」。
+          {t('report.tip')}
         </div>
-        <iframe ref={printRef} className="report-frame" srcDoc={html} title="报告预览" />
+        <iframe ref={printRef} className="report-frame" srcDoc={html} title={t('report.preview')} />
       </div>
     </div>
   )

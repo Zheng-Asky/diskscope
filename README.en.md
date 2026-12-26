@@ -27,6 +27,7 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 | **Safe cleanup** | Right-click → cleanup list → risk grading → confirmation → `SHFileOperationW + FOF_ALLOWUNDO` (Recycle Bin); hard protection for system paths, automatic rescan afterward |
 | **Governance & dedupe** | Duplicate files via exact **SHA-256 content hashing**, large-file list, temp-file discovery, batch selection of files to keep |
 | **Reports & history** | HTML / CSV export, print-to-PDF; snapshot library, snapshot-to-snapshot diff, trend charts, daily/weekly/monthly scheduled scans |
+| **Internationalization** | 10 major languages: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português (BR), Русский; instant switcher in the top bar, auto-detects system language and persists locally, full UI / report / error localization |
 
 ---
 

@@ -1,10 +1,25 @@
 import type { FileNode, FileCategory } from './types'
 import {
-  compileEverythingQuery, makeIndexEntry, QueryParseError,
+  compileEverythingQuery, makeIndexEntry,
   type CompiledQuery, type IndexEntry,
 } from './everything-query'
+import { t, type MessageKey } from './i18n'
 export { compileEverythingQuery, QueryParseError, makeIndexEntry } from './everything-query'
 export type { IndexEntry } from './everything-query'
+
+/** 把查询引擎的错误码转成当前界面语言 */
+export function localizeQueryError(code: string): string {
+  if (code.startsWith('invalid_regex:')) {
+    return t('queryErr.invalidRegex', { msg: code.slice('invalid_regex:'.length) })
+  }
+  const map: Record<string, MessageKey> = {
+    unmatched_paren: 'queryErr.unmatchedParen',
+    missing_term: 'queryErr.missingTerm',
+    missing_gt: 'queryErr.missingGt',
+    unexpected_op: 'queryErr.unexpectedOp',
+  }
+  return t(map[code] || 'queryErr.prefix', { msg: code })
+}
 
 export interface SearchCriteria {
   text: string
@@ -67,7 +82,7 @@ export function hasCriteria(c: SearchCriteria): boolean {
 /** 校验 Everything 查询语法（供 UI 实时提示；返回 null 表示语法正确） */
 export function checkQuerySyntax(input: string): string | null {
   try { compileEverythingQuery(input); return null }
-  catch (e) { return (e as Error).message }
+  catch (e) { return localizeQueryError((e as Error).message) }
 }
 
 /** 编译表单 + 查询文本为单一谓词，供 SearchPanel / TreeList / 列表共用 */
@@ -81,7 +96,7 @@ export function compileCriteria(c: SearchCriteria): {
   let error: string | null = null
   if (q) {
     try { compiled = compileEverythingQuery(q) }
-    catch (e) { error = e instanceof QueryParseError ? e.message : `查询语法错误：${(e as Error).message}` }
+    catch (e) { error = localizeQueryError((e as Error).message) }
   }
   return {
     limit: compiled?.limit,

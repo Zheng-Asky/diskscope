@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import type { DriveInfo, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult } from './types'
-import { CATEGORY_LABEL, CATEGORY_COLOR_INDEX, formatBytes, formatDate } from './types'
+import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from './types'
 import { EMPTY_CRITERIA, buildIndex, type SearchCriteria, type SearchIndex } from './search'
+import { useI18n, LOCALES, type Locale, type MessageKey } from './i18n'
 import Treemap from './components/Treemap'
 import Sunburst from './components/Sunburst'
 import BlockView from './components/BlockView'
@@ -35,6 +36,7 @@ function findPathChain(root: FileNode, targetPath: string): FileNode[] | null {
 }
 
 export default function App() {
+  const { t, locale, setLocale } = useI18n()
   const [drives, setDrives] = useState<DriveInfo[]>([])
   const [drive, setDrive] = useState('')
   const [result, setResult] = useState<ScanResult | null>(null)
@@ -112,7 +114,7 @@ export default function App() {
       import('@tauri-apps/api/event').then(({ listen }) => {
         listen<{ message: string; fileCount: number }>('scan-scheduled', (e) => {
           loadSnapshots()
-          notify(`定时扫描完成：${e.payload.message}（${e.payload.fileCount} 文件）`)
+          notify(t('status.scheduledDone', { msg: e.payload.message, n: e.payload.fileCount.toLocaleString() }))
         })
       }).catch(() => {})
     }
@@ -146,13 +148,13 @@ export default function App() {
       const admin = await api.isAdmin().catch(() => false)
       if (!admin) {
         try {
-          notify('正在请求管理员权限以启用秒级扫描…')
+          notify(t('status.elevating'))
           await api.restartAsAdmin(d)
           // 重启成功后当前进程会被 Rust 端 exit，这里不会继续执行
           return
         } catch (e) {
           // 用户取消 UAC 或提权失败：降级为普通权限扫描，不阻断
-          notify(`提权未完成（${(e as Error).message}），以标准权限扫描`)
+          notify(t('status.elevateFailed', { msg: (e as Error).message }))
         }
       }
     }
@@ -167,13 +169,13 @@ export default function App() {
       setSelected(null)
       setFilterCategory(null)
       setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
-      notify(`扫描完成：${data.meta.fileCount.toLocaleString()} 个文件，用时 ${(data.meta.durationMs / 1000).toFixed(1)}s`)
+      notify(t('status.scanDone', { n: data.meta.fileCount.toLocaleString(), sec: (data.meta.durationMs / 1000).toFixed(1) }))
     } catch (e) {
       setError((e as Error).message)
     } finally {
       setScanning(false)
     }
-  }, [drive, scanning, notify])
+  }, [drive, scanning, notify, t])
 
   // 提权重启后，drive 就绪时自动触发扫描
   useEffect(() => {
@@ -187,14 +189,14 @@ export default function App() {
   const drill = useCallback((n: FileNode) => {
     if (n.type !== 'dir' || !n.children) {
       setSelected(n)
-      api.openFile(n.path).catch((e: Error) => notify(`打开文件失败：${e.message}`))
+      api.openFile(n.path).catch((e: Error) => notify(t('insight.openFailed', { msg: e.message })))
       return
     }
     setCurrent(n)
     setBreadcrumb((b) => [...b, n])
     setSelected(null)
     setFilterCategory(null)
-  }, [notify])
+  }, [notify, t])
 
   const gotoCrumb = (idx: number) => {
     setBreadcrumb((b) => b.slice(0, idx + 1))
@@ -223,12 +225,12 @@ export default function App() {
       setCurrent(viewChain[viewChain.length - 1])
       setSelected(n)
       setView('block')
-      notify(`已定位：${n.name}`)
+      notify(t('insight.located', { name: n.name }))
     } else {
       setSelected(n)
-      notify(`已选中：${n.name}（该节点可能已被裁剪）`)
+      notify(t('insight.selectedNode', { name: n.name }))
     }
-  }, [result, notify])
+  }, [result, notify, t])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -249,12 +251,12 @@ export default function App() {
   }, [goUp, deleteTarget, deleting, snapMenu])
 
   const saveSnapshot = async () => {
-    if (!result) return notify('请先扫描')
+    if (!result) return notify(t('side.scanFirst'))
     try {
-      await api.saveSnapshot(`快照 ${new Date().toLocaleString('zh-CN')}`, result)
+      await api.saveSnapshot(`${t('side.snapshots')} ${new Date().toLocaleString(locale)}`, result)
       await loadSnapshots()
-      notify('快照已保存')
-    } catch (e) { notify(`保存失败：${(e as Error).message}`) }
+      notify(t('side.snapshotSaved'))
+    } catch (e) { notify(t('side.saveFailed', { msg: (e as Error).message })) }
   }
 
   const loadSnap = async (id: string) => {
@@ -263,8 +265,8 @@ export default function App() {
       setResult(snap.result); setCurrent(snap.result.root)
       setBreadcrumb([snap.result.root]); setSelected(null); setDiff(null)
       setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
-      notify(`已载入：${snap.name}`)
-    } catch (e) { notify(`载入失败：${(e as Error).message}`) }
+      notify(t('side.snapshotLoaded', { name: snap.name }))
+    } catch (e) { notify(t('side.loadFailed', { msg: (e as Error).message })) }
   }
 
   // 删除快照：二次确认后执行，成功后刷新并清理选中态
@@ -278,10 +280,10 @@ export default function App() {
       if (selectedSnapId === deleteTarget.id) setSelectedSnapId(null)
       if (compareBase === deleteTarget.id) setCompareBase(null)
       if (diff?.label.includes(deleteTarget.name)) setDiff(null)
-      notify(`已删除快照：${deleteTarget.name}`)
+      notify(t('side.snapshotDeleted', { name: deleteTarget.name }))
       setDeleteTarget(null)
     } catch (e) {
-      notify(`删除失败：${(e as Error).message}`)
+      notify(t('side.deleteFailed', { msg: (e as Error).message }))
     } finally {
       setDeleting(false)
     }
@@ -297,22 +299,22 @@ export default function App() {
         // 快照互比：基准 → 目标
         const base = snapshots.find((s) => s.id === compareBase)
         data = await api.diff(compareBase, { b: id })
-        label = `${base?.name || '基准'} → ${target.name}`
+        label = `${base?.name || t('diff.baseline')} → ${target.name}`
       } else {
         // 与当前结果对比
-        if (!result) { notify('请先扫描或载入一个快照，再执行对比'); return }
+        if (!result) { notify(t('side.compareNeedScan')); return }
         data = await api.diff(id, { current: result })
-        label = `${target.name} → 当前结果`
+        label = `${target.name} → ${t('diff.current')}`
       }
       setDiff({ label, entries: data.entries })
-      notify(`对比完成：${data.entries.length} 处变化`)
-    } catch (e) { notify(`对比失败：${(e as Error).message}`) }
+      notify(t('side.compareDone', { n: data.entries.length }))
+    } catch (e) { notify(t('side.compareFailed', { msg: (e as Error).message })) }
   }
 
   // 加入清理清单（异步检查风险）—— 通用：节点或路径
   const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string }[]) => {
     const fresh = items.filter((n) => !cleanupItems.some((i) => i.path === n.path))
-    if (fresh.length === 0) { notify('这些项目已在清理清单中'); setShowCleanup(true); return }
+    if (fresh.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
     const added: CleanupItem[] = fresh.map((n) => ({ ...n, risk: 'checking' }))
     setCleanupItems((prev) => [...prev, ...added])
     setShowCleanup(true)
@@ -324,7 +326,7 @@ export default function App() {
         setCleanupItems((prev) => prev.map((i) => i.path === item.path ? { ...i, risk: 'protected' } : i))
       }
     })
-  }, [cleanupItems, notify])
+  }, [cleanupItems, notify, t])
 
   const addCleanup = useCallback((nodes: FileNode[]) => {
     addCleanupItems(nodes.map((n) => ({ path: n.path, name: n.name, size: n.total, category: n.category })))
@@ -339,7 +341,7 @@ export default function App() {
   }, [addCleanupItems])
 
   const onCleanupExecuted = async (res: CleanupResult) => {
-    notify(`清理完成：成功 ${res.succeeded} 项，释放 ${formatBytes(res.freedBytes)}`)
+    notify(t('cleanup.doneToast', { n: res.succeeded, size: formatBytes(res.freedBytes) }))
     setCleanupItems([])
     // 清理后自动重新扫描刷新视图
     if (res.succeeded > 0) window.setTimeout(() => doScan(), 500)
@@ -365,6 +367,9 @@ export default function App() {
   const driveInfo = drives.find((d) => d.name === drive)
   const volumePct = driveInfo ? ((driveInfo.total - driveInfo.free) / driveInfo.total) * 100 : 0
   const selectedCount = cleanupItems.filter((i) => i.risk === 'safe').length
+  const diffLabels: Record<DiffEntry['kind'], MessageKey> = {
+    added: 'diff.added', grown: 'diff.grown', shrunk: 'diff.shrunk', removed: 'diff.removed',
+  }
 
   return (
     <div className="app">
@@ -375,26 +380,30 @@ export default function App() {
           <span className="brand-tag">v0.0.1</span>
         </div>
         <select className="drive-select" value={drive} onChange={(e) => switchDrive(e.target.value)} disabled={scanning}>
-          {drives.length === 0 && <option value="">未检测到磁盘</option>}
+          {drives.length === 0 && <option value="">{t('nav.noDrive')}</option>}
           {drives.map((d) => <option key={d.name} value={d.name}>{d.name} · {formatBytes(d.total - d.free)} / {formatBytes(d.total)}</option>)}
         </select>
         <div className="search-wrap">
           <input ref={searchRef} value={query}
             onChange={(e) => onQuickSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') flushQuickSearch() }}
-            placeholder="Everything 语法搜索，回车打开高级检索  /" className="search-input" />
+            placeholder={t('nav.searchPlaceholder')} className="search-input" />
         </div>
         <div className="top-actions">
-          <button className={`btn ${showSearch ? 'primary' : ''}`} onClick={() => setShowSearch((v) => !v)}>检索</button>
-          <button className="btn primary" onClick={() => doScan()} disabled={scanning}>{scanning ? '扫描中…' : '扫描'}</button>
-          <button className="btn" onClick={saveSnapshot}>保存快照</button>
-          <button className="btn" onClick={() => setShowReport(true)} disabled={!result}>报告</button>
-          <button className="btn" onClick={() => setShowTrend(true)}>趋势</button>
-          <button className="btn" onClick={() => setShowSchedule(true)}>定时</button>
+          <button className={`btn ${showSearch ? 'primary' : ''}`} onClick={() => setShowSearch((v) => !v)}>{t('nav.search')}</button>
+          <button className="btn primary" onClick={() => doScan()} disabled={scanning}>{scanning ? t('nav.scanning') : t('nav.scan')}</button>
+          <button className="btn" onClick={saveSnapshot}>{t('nav.saveSnapshot')}</button>
+          <button className="btn" onClick={() => setShowReport(true)} disabled={!result}>{t('nav.report')}</button>
+          <button className="btn" onClick={() => setShowTrend(true)}>{t('nav.trend')}</button>
+          <button className="btn" onClick={() => setShowSchedule(true)}>{t('nav.schedule')}</button>
           <button className="btn cleanup-entry" onClick={() => setShowCleanup(true)}>
-            清理清单{selectedCount > 0 && <span className="badge-count">{selectedCount}</span>}
+            {t('nav.cleanupList')}{selectedCount > 0 && <span className="badge-count">{selectedCount}</span>}
           </button>
-          <button className="btn" onClick={() => setShowHelp(true)}>帮助</button>
+          <button className="btn" onClick={() => setShowHelp(true)}>{t('nav.help')}</button>
+          <select className="lang-select" aria-label={t('nav.language')} value={locale}
+            onChange={(e) => setLocale(e.target.value as Locale)}>
+            {LOCALES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
+          </select>
         </div>
       </header>
 
@@ -403,37 +412,37 @@ export default function App() {
       <div className="layout">
         <aside className="sidebar">
           <div className="side-group">
-            <div className="side-title">数据源</div>
+            <div className="side-title">{t('side.dataSource')}</div>
             {drives.map((d) => (
               <button key={d.name} className={`side-item ${drive === d.name ? 'active' : ''}`}
                 onClick={() => switchDrive(d.name)} disabled={scanning}
-                title={resultCache.current[d.name] ? `${d.name} · 已有扫描结果` : `${d.name} · 未扫描，点击后按「扫描」`}>
+                title={resultCache.current[d.name] ? `${d.name} · ${t('side.scanned')}` : `${d.name} · ${t('side.unscanned')}`}>
                 <span className="side-dot c-series-1" /><span>{d.name}</span>
                 <span className="side-sub">{((d.total - d.free) / d.total * 100).toFixed(0)}%</span>
-                {resultCache.current[d.name] && <span className="side-scanned" title="已扫描">✓</span>}
+                {resultCache.current[d.name] && <span className="side-scanned" title={t('side.scannedMark')}>✓</span>}
               </button>
             ))}
           </div>
           <div className="side-group">
-            <div className="side-title">智能筛选</div>
+            <div className="side-title">{t('side.smartFilter')}</div>
             <button className={`side-item ${filterCategory === null ? 'active' : ''}`} onClick={() => setFilterCategory(null)}>
-              <span className="side-dot c-series-9" />全部
+              <span className="side-dot c-series-9" />{t('side.all')}
             </button>
             {(['video', 'image', 'document', 'archive', 'code', 'system'] as FileCategory[]).map((c) => (
               <button key={c} className={`side-item ${filterCategory === c ? 'active' : ''}`} onClick={() => setFilterCategory(c)}>
-                <span className={`side-dot c-series-${CATEGORY_COLOR_INDEX[c]}`} />{CATEGORY_LABEL[c]}
+                <span className={`side-dot c-series-${CATEGORY_COLOR_INDEX[c]}`} />{t(`category.${c}` as MessageKey)}
               </button>
             ))}
           </div>
           <div className="side-group">
-            <div className="side-title">智能文件夹</div>
+            <div className="side-title">{t('side.smartFolders')}</div>
             <SmartFolders
               current={criteria}
               folders={smartFolders}
-              onApply={(c) => { setCriteria(c); setQuery(c.text); setShowSearch(true); notify('已套用智能文件夹') }}
+              onApply={(c) => { setCriteria(c); setQuery(c.text); setShowSearch(true); notify(t('side.appliedSmart')) }}
               onSave={(name) => {
                 const next = [...smartFolders, { id: `${Date.now()}`, name, criteria: { ...criteria } }]
-                setSmartFolders(next); saveSmartFolders(next); notify(`已保存：${name}`)
+                setSmartFolders(next); saveSmartFolders(next); notify(t('side.saved', { name }))
               }}
               onDelete={(id) => {
                 const next = smartFolders.filter((f) => f.id !== id)
@@ -442,20 +451,20 @@ export default function App() {
             />
           </div>
           <div className="side-group">
-            <div className="side-title">快照库 <span className="side-count">{snapshots.length}</span></div>
-            {snapshots.length === 0 && <div className="side-empty">暂无快照</div>}
+            <div className="side-title">{t('side.snapshots')} <span className="side-count">{snapshots.length}</span></div>
+            {snapshots.length === 0 && <div className="side-empty">{t('side.noSnapshots')}</div>}
             {snapshots.map((s) => (
               <div key={s.id} className={`snap-item${selectedSnapId === s.id ? ' selected' : ''}${compareBase === s.id ? ' base' : ''}`}
                 onContextMenu={(e) => { e.preventDefault(); setSnapMenu({ id: s.id, name: s.name, x: e.clientX, y: e.clientY }) }}>
                 <button className="snap-main" onClick={() => setSelectedSnapId(selectedSnapId === s.id ? null : s.id)}
-                  onDoubleClick={() => loadSnap(s.id)} title={`${s.name}（单击选中，双击载入，右键删除）`}>
+                  onDoubleClick={() => loadSnap(s.id)} title={t('side.snapHint')}>
                   <span className="snap-dot" />{s.name}
                 </button>
                 <button className={`snap-base${compareBase === s.id ? ' on' : ''}`}
                   onClick={() => setCompareBase(compareBase === s.id ? null : s.id)}
-                  title={compareBase === s.id ? '取消对比基准' : '设为对比基准（再点另一快照的「对比」即可互比）'}>基准</button>
+                  title={compareBase === s.id ? t('side.unsetBase') : t('side.setBase')}>{t('side.base')}</button>
                 <button className="snap-diff" onClick={() => compare(s.id)}
-                  title={compareBase && compareBase !== s.id ? '与基准快照对比' : '与当前结果对比'}>对比</button>
+                  title={compareBase && compareBase !== s.id ? t('side.compareWithBase') : t('side.compareWithCurrent')}>{t('side.compare')}</button>
               </div>
             ))}
             {selectedSnapId && snapshots.find((s) => s.id === selectedSnapId) && (() => {
@@ -463,13 +472,13 @@ export default function App() {
               return (
                 <div className="snap-detail">
                   <div className="snap-detail-name" title={s.name}>{s.name}</div>
-                  <div className="snap-detail-row"><span>磁盘</span><b>{s.result?.meta?.drive || '—'}</b></div>
-                  <div className="snap-detail-row"><span>时间</span><b>{formatDate(s.createdAt)}</b></div>
-                  <div className="snap-detail-row"><span>占用</span><b>{formatBytes(s.result?.meta?.totalBytes || 0)}</b></div>
-                  <div className="snap-detail-row"><span>文件</span><b>{s.result?.meta?.fileCount?.toLocaleString() || 0}</b></div>
+                  <div className="snap-detail-row"><span>{t('side.drive')}</span><b>{s.result?.meta?.drive || '—'}</b></div>
+                  <div className="snap-detail-row"><span>{t('side.time')}</span><b>{formatDate(s.createdAt)}</b></div>
+                  <div className="snap-detail-row"><span>{t('side.used')}</span><b>{formatBytes(s.result?.meta?.totalBytes || 0)}</b></div>
+                  <div className="snap-detail-row"><span>{t('side.files')}</span><b>{s.result?.meta?.fileCount?.toLocaleString() || 0}</b></div>
                   <div className="snap-detail-actions">
-                    <button className="btn btn-sm" onClick={() => loadSnap(s.id)}>载入</button>
-                    <button className="btn btn-sm" onClick={() => compare(s.id)}>对比</button>
+                    <button className="btn btn-sm" onClick={() => loadSnap(s.id)}>{t('side.load')}</button>
+                    <button className="btn btn-sm" onClick={() => compare(s.id)}>{t('side.compare')}</button>
                   </div>
                 </div>
               )
@@ -479,16 +488,16 @@ export default function App() {
 
         <main className="main">
           <div className="crumbbar">
-            <button className="btn-icon" onClick={goUp} disabled={breadcrumb.length <= 1} title="返回上层 (Esc)">‹</button>
+            <button className="btn-icon" onClick={goUp} disabled={breadcrumb.length <= 1} title={t('view.up')}>‹</button>
             {breadcrumb.map((b, idx) => (
               <span key={b.id} className="crumb-seg">
                 {idx > 0 && <span className="crumb-sep">›</span>}
                 <button className="crumb-link" onClick={() => gotoCrumb(idx)}>{b.name}</button>
               </span>
             ))}
-            {breadcrumb.length === 0 && <span className="crumb-text">尚未扫描</span>}
+            {breadcrumb.length === 0 && <span className="crumb-text">{t('view.notScanned')}</span>}
             <span className="crumb-spacer" />
-            {result && <span className="crumb-meta">{result.meta.fileCount.toLocaleString()} 文件 · {formatBytes(usedBytes)}</span>}
+            {result && <span className="crumb-meta">{result.meta.fileCount.toLocaleString()} {t('view.files')} · {formatBytes(usedBytes)}</span>}
           </div>
 
           {showSearch && result && (
@@ -497,21 +506,21 @@ export default function App() {
           )}
 
           <div className="view-tabs">
-            <button className={view === 'treemap' ? 'active' : ''} onClick={() => setView('treemap')}>Treemap 树状图</button>
-            <button className={view === 'block' ? 'active' : ''} onClick={() => setView('block')}>方块图</button>
-            <button className={view === 'sunburst' ? 'active' : ''} onClick={() => setView('sunburst')}>太阳图</button>
-            <span className="view-hint">{view === 'treemap' ? '单击目录进入 · 双击文件打开 · 右键加入清理' : '双击目录进入 / 文件打开 · 右键加入清理'}</span>
+            <button className={view === 'treemap' ? 'active' : ''} onClick={() => setView('treemap')}>{t('view.treemap')}</button>
+            <button className={view === 'block' ? 'active' : ''} onClick={() => setView('block')}>{t('view.block')}</button>
+            <button className={view === 'sunburst' ? 'active' : ''} onClick={() => setView('sunburst')}>{t('view.sunburst')}</button>
+            <span className="view-hint">{view === 'treemap' ? t('view.hintTreemap') : t('view.hintOther')}</span>
           </div>
 
           {diff && (
             <div className="diff-panel">
               <div className="diff-head">
-                <span>变化对比：{diff.label}</span>
+                <span>{t('diff.changes', { label: diff.label })}</span>
                 {diff.entries.length > 0 && (
                   <span className="diff-summary">
                     {(['added', 'grown', 'shrunk', 'removed'] as const).map((k) => {
                       const n = diff.entries.filter((e) => e.kind === k).length
-                      return n > 0 ? <i key={k} className={`diff-sum ${k}`}>{{ added: '新增', grown: '增长', shrunk: '减少', removed: '移除' }[k]} {n}</i> : null
+                      return n > 0 ? <i key={k} className={`diff-sum ${k}`}>{t(diffLabels[k])} {n}</i> : null
                     })}
                   </span>
                 )}
@@ -520,12 +529,12 @@ export default function App() {
               <div className="diff-list">
                 {diff.entries.slice(0, 60).map((e) => (
                   <div key={e.path} className={`diff-row ${e.kind}`}>
-                    <span className="diff-kind">{{ added: '新增', grown: '增长', shrunk: '减少', removed: '移除' }[e.kind]}</span>
+                    <span className="diff-kind">{t(diffLabels[e.kind])}</span>
                     <span className="diff-name" title={e.path}>{e.name}</span>
                     <span className="diff-delta">{e.delta > 0 ? '+' : ''}{formatBytes(e.delta)}</span>
                   </div>
                 ))}
-                {diff.entries.length === 0 && <div className="insight-empty">无显著变化（对比双方内容一致）</div>}
+                {diff.entries.length === 0 && <div className="insight-empty">{t('diff.noChanges')}</div>}
               </div>
             </div>
           )}
@@ -534,10 +543,10 @@ export default function App() {
             {!result ? (
               <div className="welcome">
                 <div className="welcome-icon">◫</div>
-                <h2>选择磁盘并开始扫描</h2>
-                <p>秒级统计文件占用，用树状图一眼定位空间大户。</p>
+                <h2>{t('view.welcomeTitle')}</h2>
+                <p>{t('view.welcomeDesc')}</p>
                 <button className="btn primary large" onClick={() => doScan()} disabled={scanning || !drive}>
-                  {scanning ? '扫描中…' : `扫描 ${drive || ''}`}
+                  {scanning ? t('nav.scanning') : t('view.scanDrive', { drive: drive || '' })}
                 </button>
               </div>
             ) : view === 'treemap' ? (
@@ -550,7 +559,7 @@ export default function App() {
               <Sunburst root={current || result.root} onSelect={setSelected} onDrill={drill}
                 selectedId={selected?.id} onCleanup={(n) => addCleanup([n])} />
             )}
-            {scanning && result && <div className="scanning-overlay">扫描中…</div>}
+            {scanning && result && <div className="scanning-overlay">{t('view.scanning')}</div>}
           </div>
 
           <div className="lower-area">
@@ -563,7 +572,11 @@ export default function App() {
           <div className="volume-strip">
             <span className="vol-label">{drive || '—'}</span>
             <div className="vol-bar"><i className="vol-used c-series-1" style={{ width: `${volumePct}%` }} /></div>
-            <span className="vol-text">已用 {formatBytes(driveInfo ? driveInfo.total - driveInfo.free : 0)} / {formatBytes(driveInfo?.total || 0)} ({volumePct.toFixed(0)}%)</span>
+            <span className="vol-text">{t('view.usedOf', {
+              used: formatBytes(driveInfo ? driveInfo.total - driveInfo.free : 0),
+              total: formatBytes(driveInfo?.total || 0),
+              pct: volumePct.toFixed(0),
+            })}</span>
           </div>
         </main>
 
@@ -586,15 +599,15 @@ export default function App() {
 
       <footer className="statusbar">
         <span className={scanning ? 'status-dot busy' : 'status-dot'} />
-        <span>{scanning ? '扫描中' : result ? `就绪 · ${result.meta.durationMs / 1000 < 1 ? '<1' : (result.meta.durationMs / 1000).toFixed(1)}s` : '就绪'}</span>
-        <span>引擎：{result?.meta.engine || '待扫描'}</span>
+        <span>{scanning ? t('status.scanning') : result ? t('status.readySec', { sec: result.meta.durationMs / 1000 < 1 ? '<1' : (result.meta.durationMs / 1000).toFixed(1) }) : t('status.ready')}</span>
+        <span>{t('status.engine', { engine: result?.meta.engine || t('status.pending') })}</span>
         <span className={isAdmin ? 'status-admin' : 'status-normal'}>
-          {isAdmin ? '管理员 · MFT 秒扫' : '标准权限 · 点扫描时按需请求提权'}
+          {isAdmin ? t('status.admin') : t('status.standard')}
         </span>
         <span className="status-spacer" />
-        {result?.meta.truncated && <span className="status-warn">已达到扫描上限，结果已裁剪</span>}
-        <span>{result ? `最后扫描 ${formatDate(result.meta.scannedAt)}` : '尚未扫描'}</span>
-        <span>/ 搜索 · Esc 返回</span>
+        {result?.meta.truncated && <span className="status-warn">{t('status.truncated')}</span>}
+        <span>{result ? t('status.lastScan', { time: formatDate(result.meta.scannedAt) }) : t('view.notScanned')}</span>
+        <span>{t('status.shortcuts')}</span>
       </footer>
 
       {showCleanup && (
@@ -626,24 +639,24 @@ export default function App() {
       {showHelp && (
         <div className="modal-mask" onClick={() => setShowHelp(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>DiskScope 使用说明</h3>
+            <h3>{t('help.title')}</h3>
             <ul className="help-list">
-              <li>扫描：Rust 引擎优先 MFT 直读（需管理员权限，秒级），否则降级遍历。</li>
-              <li>三种视图：Treemap 树状图（嵌套层次）、方块图、多色太阳图，点击可联动选中。</li>
-              <li>下钻：双击目录进入，面包屑或 Esc 返回上层；<b>双击文件用系统默认程序打开</b>（桌面版）。</li>
-              <li>检索（Everything 语法）：点「检索」或按 <kbd>/</kbd> 回车。空格=AND、<kbd>|</kbd>=OR、<kbd>!</kbd>=NOT、<code>&lt; &gt;</code>分组、<code>" "</code>短语、<code>*</code> 任意字符、<code>?</code> 单字符（含通配符默认匹配完整文件名，<code>nowfn:</code> 可改为子串）；默认只匹配文件名，含 <code>\</code> 或 <code>path:</code> 匹配路径，尾随 <code>\</code> 限定目录，<code>d:</code> 限定盘符，<code>!.</code> 无扩展名；支持 <code>size:10mb</code>（等于）/ <code>size:&gt;10mb</code>、<code>ext:</code>、<code>dm:7days</code>、<code>parent:</code>、<code>infolder:</code>、<code>file:</code>、<code>regex:</code> 等；语法错误会明确提示并停止检索；顶栏、检索面板与底部列表共用同一套匹配规则，点结果定位。</li>
-              <li>清理：右键或详情面板「加入清理清单」，确认后移入回收站（可还原）；系统目录禁删。</li>
-              <li>快照：保存当前结果，可与后续扫描做变化对比。</li>
-              <li>治理中心：重复文件（勾选保留项）、大文件清单、临时文件识别，均可批量加入清理。</li>
-              <li>智能文件夹：把当前检索条件保存命名，侧边栏一键套用（保存在本机）。</li>
-              <li>趋势：点「趋势」看多次快照的占用变化曲线与增长最快目录。</li>
-              <li>定时：点「定时」配置按天/周/月自动扫描并存快照（桌面版后台执行）。</li>
-              <li>报告：点「报告」导出 HTML / CSV，或打印另存为 PDF。</li>
-              <li>权限：双击启动为标准权限（不弹 UAC）；点「扫描」时按需请求管理员权限，弹一次 UAC 后自动提权并启用 MFT 秒扫。取消提权则以标准权限遍历扫描。</li>
-              <li>快捷键：<kbd>/</kbd> 打开检索，<kbd>Esc</kbd> 返回上层。</li>
+              <li>{t('help.scan')}</li>
+              <li>{t('help.views')}</li>
+              <li>{t('help.drill')}</li>
+              <li>{t('help.search')}</li>
+              <li>{t('help.cleanup')}</li>
+              <li>{t('help.snapshot')}</li>
+              <li>{t('help.gov')}</li>
+              <li>{t('help.smart')}</li>
+              <li>{t('help.trend')}</li>
+              <li>{t('help.schedule')}</li>
+              <li>{t('help.report')}</li>
+              <li>{t('help.admin')}</li>
+              <li>{t('help.keys')}</li>
             </ul>
             <div className="modal-actions">
-              <button className="btn primary" onClick={() => setShowHelp(false)}>知道了</button>
+              <button className="btn primary" onClick={() => setShowHelp(false)}>{t('help.gotIt')}</button>
             </div>
           </div>
         </div>
@@ -656,7 +669,7 @@ export default function App() {
           <div className="ctx-menu" style={{ left: snapMenu.x, top: snapMenu.y }}>
             <button className="ctx-item danger" onClick={() => {
               setDeleteTarget({ id: snapMenu.id, name: snapMenu.name }); setSnapMenu(null)
-            }}>🗑 删除快照</button>
+            }}>{t('snapDel.delete')}</button>
           </div>
         </>
       )}
@@ -665,13 +678,13 @@ export default function App() {
       {deleteTarget && (
         <div className="modal-mask" onClick={() => !deleting && setDeleteTarget(null)}>
           <div className="modal confirm-delete" onClick={(e) => e.stopPropagation()}>
-            <h3>删除快照</h3>
-            <p>即将删除快照：<b className="confirm-name">{deleteTarget.name}</b></p>
-            <div className="confirm-warn">⚠ 此操作不可恢复，删除后无法找回该快照数据。</div>
+            <h3>{t('snapDel.title')}</h3>
+            <p>{t('snapDel.prompt', { name: deleteTarget.name })}</p>
+            <div className="confirm-warn">{t('snapDel.warn')}</div>
             <div className="confirm-actions">
-              <button className="btn" disabled={deleting} onClick={() => setDeleteTarget(null)}>取消</button>
+              <button className="btn" disabled={deleting} onClick={() => setDeleteTarget(null)}>{t('snapDel.cancel')}</button>
               <button className="btn danger-solid" disabled={deleting} onClick={doDeleteSnap}>
-                {deleting ? '删除中…' : '确认删除'}
+                {deleting ? t('snapDel.deleting') : t('snapDel.confirm')}
               </button>
             </div>
           </div>

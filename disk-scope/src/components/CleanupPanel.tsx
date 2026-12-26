@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CleanupResult } from '../types'
 import { formatBytes } from '../types'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 
 export interface CleanupItem {
   path: string
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export default function CleanupPanel({ items, onRemove, onClear, onClose, onExecuted }: Props) {
+  const { t } = useI18n()
   const [executing, setExecuting] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [result, setResult] = useState<CleanupResult | null>(null)
@@ -49,16 +51,14 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
     return (
       <div className="modal-mask" onClick={onClose}>
         <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <h3>清理结果</h3>
+          <h3>{t('cleanup.result')}</h3>
           <div className="cleanup-summary-box">
-            <div className="cs-stat"><span>成功</span><b className="ok">{result.succeeded}</b></div>
-            <div className="cs-stat"><span>失败</span><b className={result.failed ? 'bad' : ''}>{result.failed}</b></div>
-            <div className="cs-stat"><span>释放空间</span><b className="ok">{formatBytes(result.freedBytes)}</b></div>
+            <div className="cs-stat"><span>{t('cleanup.succeeded')}</span><b className="ok">{result.succeeded}</b></div>
+            <div className="cs-stat"><span>{t('cleanup.failed')}</span><b className={result.failed ? 'bad' : ''}>{result.failed}</b></div>
+            <div className="cs-stat"><span>{t('cleanup.freed')}</span><b className="ok">{formatBytes(result.freedBytes)}</b></div>
           </div>
           <div className="cleanup-note">
-            {result.toRecycleBin
-              ? '文件已移入回收站，如需还原请到回收站恢复。'
-              : '浏览器演示模式：未执行真实删除。'}
+            {result.toRecycleBin ? t('cleanup.noteBin') : t('cleanup.noteDemo')}
           </div>
           <div className="modal-list">
             {result.items.map((it) => (
@@ -70,7 +70,7 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
             ))}
           </div>
           <div className="modal-actions">
-            <button className="btn primary" onClick={onClose}>完成</button>
+            <button className="btn primary" onClick={onClose}>{t('cleanup.done')}</button>
           </div>
         </div>
       </div>
@@ -80,52 +80,48 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
   return (
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
-        <h3>清理清单</h3>
-        <p>
-          {isTauri
-            ? '确认后文件将移入回收站（可还原）。受保护的系统目录不可清理。'
-            : '浏览器演示模式：不会真实删除文件，仅演示流程。'}
-        </p>
+        <h3>{t('cleanup.title')}</h3>
+        <p>{isTauri ? t('cleanup.descTauri') : t('cleanup.descDemo')}</p>
 
         {items.length === 0 ? (
-          <div className="cleanup-empty">清单为空。在图中或文件详情里点「加入清理清单」添加项目。</div>
+          <div className="cleanup-empty">{t('cleanup.empty')}</div>
         ) : (
           <>
             <div className="cleanup-list">
               {items.map((it) => (
                 <div key={it.path} className={`cleanup-item ${it.risk}`}>
                   <span className="cleanup-risk">
-                    {it.risk === 'checking' ? '…' : it.risk === 'protected' ? '保护' : '安全'}
+                    {it.risk === 'checking' ? '…' : it.risk === 'protected' ? t('cleanup.protected') : t('cleanup.safe')}
                   </span>
                   <span className="cleanup-name" title={it.path}>{it.name}</span>
                   <span className="cleanup-size">{formatBytes(it.size)}</span>
-                  <button className="btn-icon" onClick={() => onRemove(it.path)} title="移除">×</button>
+                  <button className="btn-icon" onClick={() => onRemove(it.path)} title={t('cleanup.remove')}>×</button>
                 </div>
               ))}
             </div>
 
             <div className="cleanup-summary">
-              <span>可清理 {safeItems.length} 项 · 预计释放 <b>{formatBytes(totalBytes)}</b></span>
-              {protectedItems.length > 0 && <span className="cleanup-warn">{protectedItems.length} 项受保护，将跳过</span>}
+              <span>{t('cleanup.summary', { n: safeItems.length, size: formatBytes(totalBytes) })}</span>
+              {protectedItems.length > 0 && <span className="cleanup-warn">{t('cleanup.warnProtected', { n: protectedItems.length })}</span>}
             </div>
 
             {confirming ? (
               <div className="confirm-box">
-                <div className="confirm-title">⚠ 确认清理</div>
-                <div>即将把 <b>{safeItems.length}</b> 项移入回收站，释放约 <b>{formatBytes(totalBytes)}</b>。</div>
+                <div className="confirm-title">{t('cleanup.confirmTitle')}</div>
+                <div>{t('cleanup.confirmBody', { n: safeItems.length, size: formatBytes(totalBytes) })}</div>
                 <div className="confirm-actions">
-                  <button className="btn" onClick={() => setConfirming(false)}>取消</button>
+                  <button className="btn" onClick={() => setConfirming(false)}>{t('cleanup.cancel')}</button>
                   <button className="btn primary" onClick={execute} disabled={executing}>
-                    {executing ? '执行中…' : '确认移入回收站'}
+                    {executing ? t('cleanup.executing') : t('cleanup.confirmMove')}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="modal-actions">
-                <button className="btn" onClick={onClose}>关闭</button>
-                <button className="btn" onClick={onClear}>清空清单</button>
+                <button className="btn" onClick={onClose}>{t('cleanup.close')}</button>
+                <button className="btn" onClick={onClear}>{t('cleanup.clearList')}</button>
                 <button className="btn primary" onClick={() => setConfirming(true)}
-                  disabled={safeItems.length === 0 || executing}>执行清理</button>
+                  disabled={safeItems.length === 0 || executing}>{t('cleanup.execute')}</button>
               </div>
             )}
           </>

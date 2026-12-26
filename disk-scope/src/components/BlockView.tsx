@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes } from '../types'
+import { useI18n, type MessageKey } from '../i18n'
 
 const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130]
 
@@ -20,8 +21,8 @@ interface Props {
 }
 
 // 方块图：等距方格按大小排序，颜色编码类型/目录，悬停显示占比
-// 相比 Treemap 更易读名称，相比太阳图更直观比较大小
 export default function BlockView({ root, onSelect, onDrill, selectedId, filterCategory, onCleanup }: Props) {
+  const { t } = useI18n()
   const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const items = useMemo(() => {
     let list = [...(root.children || [])]
@@ -60,13 +61,13 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
               />
               <span className="block-name">{n.name}</span>
               <span className="block-size">{formatBytes(n.total)}</span>
-              <span className="block-meta">{n.fileCount.toLocaleString()} 文件 · {pct.toFixed(1)}%</span>
-              <span className="block-tag">{isDir ? '文件夹' : n.category}</span>
+              <span className="block-meta">{n.fileCount.toLocaleString()} {t('view.files')} · {pct.toFixed(1)}%</span>
+              <span className="block-tag">{isDir ? t('view.folder') : t(`category.${n.category}` as MessageKey)}</span>
             </button>
           )
         })}
       </div>
-      {items.length === 0 && <div className="block-empty">当前层级没有匹配项</div>}
+      {items.length === 0 && <div className="block-empty">{t('view.noMatch')}</div>}
 
       {/* 悬浮名称卡片：跟随鼠标，替代原生 title */}
       {hover && (
@@ -78,7 +79,7 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
             {hover.node.name.length > 24 ? hover.node.name.slice(0, 23) + '…' : hover.node.name}
           </div>
           <div className="float-tip-sub">
-            {formatBytes(hover.node.total)} · {hover.node.fileCount.toLocaleString()} 文件
+            {formatBytes(hover.node.total)} · {hover.node.fileCount.toLocaleString()} {t('view.files')}
           </div>
         </div>
       )}

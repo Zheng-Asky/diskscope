@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Snapshot } from '../types'
 import { formatBytes, formatDate } from '../types'
+import { useI18n } from '../i18n'
 
 interface Props {
   snapshots: Snapshot[]
@@ -15,6 +16,7 @@ function polyline(points: { x: number; y: number }[]): string {
 }
 
 export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
+  const { t } = useI18n()
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null)
 
   const points = useMemo<Point[]>(() => snapshots
@@ -91,20 +93,20 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
         <div className="gov-head">
-          <h3>趋势分析</h3>
-          <span className="trend-sub">{points.length} 个快照 · 点击图中圆点或列表行查看明细</span>
-          <button className="btn-icon" onClick={onClose} title="关闭 (Esc)">×</button>
+          <h3>{t('trend.title')}</h3>
+          <span className="trend-sub">{t('trend.sub', { n: points.length })}</span>
+          <button className="btn-icon" onClick={onClose} title={t('trend.close')}>×</button>
         </div>
 
         {points.length < 2 ? (
           <div className="gov-empty" style={{ padding: 60 }}>
-            <div style={{ marginBottom: 16 }}>至少需要 2 个快照才能看趋势。请先扫描并「保存快照」多次。</div>
-            <button className="btn primary" onClick={onClose}>知道了，去扫描</button>
+            <div style={{ marginBottom: 16 }}>{t('trend.needMore')}</div>
+            <button className="btn primary" onClick={onClose}>{t('trend.goScan')}</button>
           </div>
         ) : (
           <>
             <div className="trend-chart-wrap">
-              <svg viewBox={`0 0 ${W} ${H}`} className="trend-svg" role="img" aria-label="磁盘占用趋势图">
+              <svg viewBox={`0 0 ${W} ${H}`} className="trend-svg" role="img" aria-label={t('trend.title')}>
                 {[0, 1, 2, 3].map((i) => {
                   const y = PAD + (i / 3) * (H - PAD * 2)
                   const v = chart!.maxB - (i / 3) * (chart!.maxB - chart!.minB)
@@ -118,7 +120,6 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
                   <g key={i}>
                     <circle cx={p.x} cy={p.y} r={selectedIdx === i ? 7 : 4}
                       className={`trend-dot${selectedIdx === i ? ' selected' : ''}`} />
-                    {/* 透明大热区，方便点选 */}
                     <circle cx={p.x} cy={p.y} r={14} className="trend-hit"
                       onClick={() => setSelectedIdx(i)} />
                   </g>
@@ -132,13 +133,13 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
                   <b>{selected.snap.name}</b>
                   <span>{formatDate(selected.time)}</span>
                   <span>{formatBytes(selected.bytes)}</span>
-                  <span>{selected.files.toLocaleString()} 文件</span>
+                  <span>{t('trend.files', { n: selected.files.toLocaleString() })}</span>
                 </div>
-                <button className="btn btn-sm primary" onClick={() => onLoad(selected.snap.id)}>载入此快照</button>
+                <button className="btn btn-sm primary" onClick={() => onLoad(selected.snap.id)}>{t('trend.loadThis')}</button>
               </div>
             )}
 
-            <h4 className="trend-h4">相邻快照变化</h4>
+            <h4 className="trend-h4">{t('trend.changes')}</h4>
             <div className="trend-list">
               {changes.map((c) => (
                 <div key={c.to.id}
@@ -148,15 +149,15 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
                   <span className={c.delta > 0 ? 'trend-up' : c.delta < 0 ? 'trend-down' : ''}>
                     {c.delta > 0 ? '+' : ''}{formatBytes(c.delta)}
                   </span>
-                  <span className="trend-files">{c.fileDelta > 0 ? '+' : ''}{c.fileDelta.toLocaleString()} 文件</span>
-                  <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); onLoad(c.to.id) }}>载入</button>
+                  <span className="trend-files">{c.fileDelta > 0 ? '+' : ''}{c.fileDelta.toLocaleString()} {t('view.files')}</span>
+                  <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); onLoad(c.to.id) }}>{t('trend.load')}</button>
                 </div>
               ))}
             </div>
 
             {topGrowth.length > 0 && (
               <>
-                <h4 className="trend-h4">增长最快的目录</h4>
+                <h4 className="trend-h4">{t('trend.fastest')}</h4>
                 <div className="trend-list">
                   {topGrowth.map((r) => (
                     <div key={r.path} className="trend-row">

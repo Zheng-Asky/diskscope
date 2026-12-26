@@ -1,4 +1,5 @@
 import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, HashResult, ScheduleConfig } from './types'
+import { t } from './i18n'
 
 // 双模式：Tauri 桌面版走 IPC invoke，浏览器开发模式走 HTTP
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -84,7 +85,7 @@ export const api = {
 
   openFile: async (path: string): Promise<void> => {
     if (isTauri()) return invoke<void>('open_file', { path })
-    throw new Error('浏览器预览模式无法打开本地文件，请使用 DiskScope.exe 桌面版')
+    throw new Error(t('err.browserOpen'))
   },
 
   checkRisk: async (path: string): Promise<'safe' | 'protected'> => {
@@ -110,7 +111,7 @@ export const api = {
 
   restartAsAdmin: async (drive: string): Promise<void> => {
     if (isTauri()) return invoke<void>('restart_as_admin', { drive })
-    throw new Error('浏览器模式不支持提权')
+    throw new Error(t('err.browserElevate'))
   },
 
   htmlReport: async (result: ScanResult, diff?: DiffEntry[]): Promise<string> => {

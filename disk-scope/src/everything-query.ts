@@ -443,7 +443,7 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
   let re: RegExp
   if (opts.regex) {
     try { re = new RegExp(norm, flags) }
-    catch { throw new QueryParseError(`无效的正则表达式：${norm}`) }
+    catch { throw new QueryParseError(`invalid_regex:${norm}`) }
   } else if (trailingDir) {
     const pat = norm.slice(0, -1)
     const drivePrefixed = /^[a-z]:/i.test(pat)
@@ -486,7 +486,7 @@ class Parser {
   parse(): Expr | null {
     if (!this.toks.length) return null
     const expr = this.parseOr()
-    if (this.pos < this.toks.length) throw new QueryParseError('查询语法错误：括号不匹配')
+    if (this.pos < this.toks.length) throw new QueryParseError('unmatched_paren')
     return expr
   }
   private peek(): Tok | undefined { return this.toks[this.pos] }
@@ -503,22 +503,22 @@ class Parser {
       if (t.type === 'not') { this.pos++; items.push({ kind: 'not', item: this.parseUnary() }); continue }
       items.push(this.parseUnary())
     }
-    if (!items.length) throw new QueryParseError('查询语法错误：缺少搜索词')
+    if (!items.length) throw new QueryParseError('missing_term')
     return items.length === 1 ? items[0] : { kind: 'and', items }
   }
   private parseUnary(): Expr {
     const t = this.peek()
-    if (!t) throw new QueryParseError('查询语法错误：缺少搜索词')
+    if (!t) throw new QueryParseError('missing_term')
     if (t.type === 'not') { this.pos++; return { kind: 'not', item: this.parseUnary() } }
     if (t.type === 'lparen') {
       this.pos++
       const inner = this.parseOr()
-      if (this.peek()?.type !== 'rparen') throw new QueryParseError('查询语法错误：缺少 >')
+      if (this.peek()?.type !== 'rparen') throw new QueryParseError('missing_gt')
       this.pos++
       return inner
     }
     if (t.type === 'word') { this.pos++; return compileTerm(t.value, t.quoted) || { kind: 'pred', test: () => true } }
-    throw new QueryParseError('查询语法错误：意外的操作符')
+    throw new QueryParseError('unexpected_op')
   }
 }
 
@@ -541,7 +541,7 @@ export function compileEverythingQuery(input: string): CompiledQuery | null {
     const usePath = /path:/i.test(head) && !/nopath:/i.test(head)
     let re: RegExp
     try { re = new RegExp(pattern, caseSensitive ? '' : 'i') }
-    catch { throw new QueryParseError(`无效的正则表达式：${pattern}`) }
+    catch { throw new QueryParseError(`invalid_regex:${pattern}`) }
     return { test: (e) => re.test(usePath ? e.node.path : e.node.name) }
   }
 

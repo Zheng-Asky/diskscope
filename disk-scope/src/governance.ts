@@ -1,5 +1,6 @@
 import type { FileNode, FileCategory, ScanResult } from './types'
 import { CATEGORY_COLOR_INDEX } from './types'
+import type { MessageKey } from './i18n'
 
 // 临时/缓存文件规则库
 const TEMP_EXTS = new Set(['tmp', 'temp', 'log', 'cache', 'bak', 'old', 'swp', 'swo', 'dmp', 'etl', 'gid', 'part', 'crdownload'])
@@ -8,17 +9,18 @@ const TEMP_PATH_PARTS = ['\\temp\\', '\\tmp\\', '\\cache\\', '\\appdata\\local\\
 
 export interface TempFile {
   node: FileNode
-  reason: string
+  reason: MessageKey
+  ext?: string
 }
 
-function isTemp(n: FileNode): string | null {
+function isTemp(n: FileNode): { reason: MessageKey; ext?: string } | null {
   if (n.type !== 'file') return null
   const name = n.name.toLowerCase()
   const path = n.path.toLowerCase()
   const ext = name.includes('.') ? name.split('.').pop()! : ''
-  if (TEMP_EXTS.has(ext)) return `扩展名 .${ext}`
-  if (TEMP_NAMES.some((r) => r.test(n.name))) return '临时文件名'
-  if (TEMP_PATH_PARTS.some((p) => path.includes(p))) return '位于临时/缓存目录'
+  if (TEMP_EXTS.has(ext)) return { reason: 'temp.ext', ext }
+  if (TEMP_NAMES.some((r) => r.test(n.name))) return { reason: 'temp.name' }
+  if (TEMP_PATH_PARTS.some((p) => path.includes(p))) return { reason: 'temp.dir' }
   return null
 }
 
@@ -26,8 +28,8 @@ function isTemp(n: FileNode): string | null {
 export function collectTempFiles(root: FileNode): TempFile[] {
   const out: TempFile[] = []
   const visit = (n: FileNode) => {
-    const reason = isTemp(n)
-    if (reason) out.push({ node: n, reason })
+    const hit = isTemp(n)
+    if (hit) out.push({ node: n, ...hit })
     if (n.children) n.children.forEach(visit)
   }
   visit(root)

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FileNode } from '../types'
 import { formatBytes } from '../types'
+import { useI18n } from '../i18n'
 
 interface Props {
   root: FileNode
@@ -30,6 +31,7 @@ function arcPath(cx: number, cy: number, r0: number, r1: number, a0: number, a1:
 const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130, 5, 255]
 
 export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanup }: Props) {
+  const { t } = useI18n()
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null)
   const W = 560, H = 560, cx = W / 2, cy = H / 2
@@ -70,7 +72,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
 
   return (
     <div className="sunburst-wrap">
-      <svg viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label="磁盘空间太阳图"
+      <svg viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label={t('view.sunburst')}
         onMouseLeave={() => setMouse(null)}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
@@ -84,7 +86,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
           {hovered ? (centerNode.name.length > 14 ? centerNode.name.slice(0, 13) + '…' : centerNode.name) : centerNode.name}
         </text>
         {hovered && <text x={cx} y={cy + 28} textAnchor="middle" className="sb-core-sub2">
-          {centerNode.fileCount.toLocaleString()} 文件
+          {centerNode.fileCount.toLocaleString()} {t('view.files')}
         </text>}
 
         {arcs.map((a) => {

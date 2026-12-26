@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FileNode, ScanResult, HashResult } from '../types'
 import { formatBytes, formatDate } from '../types'
-import { collectTempFiles, collectBigFiles, duplicateCleanupPaths, type TempFile } from '../governance'
+import { collectTempFiles, collectBigFiles, duplicateCleanupPaths } from '../governance'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 
 type Tab = 'dup' | 'big' | 'temp'
 
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function GovernancePanel({ result, onClose, onLocate, onCleanupPaths }: Props) {
+  const { t } = useI18n()
   const [tab, setTab] = useState<Tab>('dup')
   const [keep, setKeep] = useState<Record<string, string>>({})
   const [hashState, setHashState] = useState<HashResult | null>(null)
@@ -44,7 +46,7 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
   }
 
   const dupPlan = duplicateCleanupPaths(activeDups, keep)
-  const tempBytes = temps.reduce((s, t) => s + t.node.total, 0)
+  const tempBytes = temps.reduce((s, x) => s + x.node.total, 0)
   const bigBytes = big.reduce((s, f) => s + f.size, 0)
 
   // 在树中按路径找节点（用于定位）
@@ -62,13 +64,13 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal-wide gov-panel" onClick={(e) => e.stopPropagation()}>
         <div className="gov-head">
-          <h3>治理中心</h3>
+          <h3>{t('gov.title')}</h3>
           <div className="gov-tabs">
-            <button className={tab === 'dup' ? 'active' : ''} onClick={() => setTab('dup')}>重复文件 <span className="badge">{activeDups.length} 组</span></button>
-            <button className={tab === 'big' ? 'active' : ''} onClick={() => setTab('big')}>大文件 <span className="badge">{big.length} 项</span></button>
-            <button className={tab === 'temp' ? 'active' : ''} onClick={() => setTab('temp')}>临时文件 <span className="badge">{temps.length} 项</span></button>
+            <button className={tab === 'dup' ? 'active' : ''} onClick={() => setTab('dup')}>{t('gov.dup')} <span className="badge">{t('gov.groups', { n: activeDups.length })}</span></button>
+            <button className={tab === 'big' ? 'active' : ''} onClick={() => setTab('big')}>{t('gov.big')} <span className="badge">{t('gov.items', { n: big.length })}</span></button>
+            <button className={tab === 'temp' ? 'active' : ''} onClick={() => setTab('temp')}>{t('gov.temp')} <span className="badge">{t('gov.items', { n: temps.length })}</span></button>
           </div>
-          <button className="btn-icon" onClick={onClose} title="关闭">×</button>
+          <button className="btn-icon" onClick={onClose} title={t('gov.close')}>×</button>
         </div>
 
         {tab === 'dup' && (
@@ -76,47 +78,52 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
             <div className="gov-hash-bar">
               <span className="gov-hash-info">
                 {hashState
-                  ? `✓ 内容 SHA-256 已校验：${candidates.length} 组候选 → ${hashState.groups.length} 组真重复，排除 ${Math.max(0, candidates.length - hashState.groups.length)} 组误判（校验 ${hashState.hashed} 文件${hashState.failed ? `，${hashState.failed} 读取失败` : ''}）`
-                  : `当前为"同名+同大小"预筛（${candidates.length} 组），可能误判。建议做内容哈希校验。`}
+                  ? t('gov.hashVerified', {
+                    cand: candidates.length, real: hashState.groups.length,
+                    false: Math.max(0, candidates.length - hashState.groups.length),
+                    hashed: hashState.hashed,
+                    failed: hashState.failed ? t('gov.hashFailedPart', { n: hashState.failed }) : '',
+                  })
+                  : t('gov.hashPreFilter', { n: candidates.length })}
               </span>
               <button className="btn btn-sm" onClick={runHash} disabled={hashing || candidates.length === 0}>
-                {hashing ? '校验中…' : hashState ? '重新校验' : '内容哈希校验'}
+                {hashing ? t('gov.hashing') : hashState ? t('gov.rehash') : t('gov.hashCheck')}
               </button>
             </div>
-            {hashError && <div className="gov-hash-error">校验失败：{hashError}</div>}
+            {hashError && <div className="gov-hash-error">{t('gov.hashError', { msg: hashError })}</div>}
             <div className="gov-list">
               {activeDups.map((g) => (
                 <div key={g.hash} className="gov-dup-group">
                   <div className="gov-group-head">
                     <span className="gov-group-name">{g.files[0].split('\\').pop()}</span>
                     <span className="gov-group-size">{formatBytes(g.size)} × {g.files.length}</span>
-                    <span className="gov-group-gain">可释放 {formatBytes(g.size * (g.files.length - 1))}</span>
+                    <span className="gov-group-gain">{t('gov.reclaimable', { size: formatBytes(g.size * (g.files.length - 1)) })}</span>
                   </div>
                   {g.files.map((f) => (
                     <div key={f} className="gov-dup-row">
                       <label className="gov-keep">
                         <input type="radio" name={g.hash} checked={keep[g.hash] === f}
                           onChange={() => setKeep((k) => ({ ...k, [g.hash]: f }))} />
-                        保留
+                        {t('gov.keep')}
                       </label>
                       <button className="gov-path" onClick={() => locatePath(f)} title={f}>{f}</button>
                     </div>
                   ))}
                 </div>
               ))}
-              {activeDups.length === 0 && <div className="gov-empty">{hashState ? '内容哈希校验后未发现真重复文件' : '未发现重复文件（1MB 以上、同名同大小）'}</div>}
+              {activeDups.length === 0 && <div className="gov-empty">{hashState ? t('gov.noTrueDups') : t('gov.noDups')}</div>}
             </div>
             <div className="gov-footer">
-              <span>将清理 <b>{dupPlan.paths.length}</b> 个文件 · 释放约 <b className="ok">{formatBytes(dupPlan.bytes)}</b></span>
+              <span>{t('gov.cleanDup', { n: dupPlan.paths.length, size: formatBytes(dupPlan.bytes) })}</span>
               <button className="btn primary" disabled={dupPlan.paths.length === 0}
-                onClick={() => onCleanupPaths(dupPlan.paths, dupPlan.bytes)}>加入清理清单</button>
+                onClick={() => onCleanupPaths(dupPlan.paths, dupPlan.bytes)}>{t('cleanup.add')}</button>
             </div>
           </>
         )}
 
         {tab === 'big' && (
           <>
-            <p>扫描到的最大文件（≥10MB）。点击路径可定位，或加入清理清单。</p>
+            <p>{t('gov.bigDesc')}</p>
             <div className="gov-list">
               {big.map((f, i) => (
                 <div key={f.path} className="gov-big-row">
@@ -125,38 +132,38 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
                   <button className="gov-name" onClick={() => locatePath(f.path)} title={f.path}>{f.name}</button>
                   <span className="gov-size">{formatBytes(f.size)}</span>
                   <span className="gov-date">{formatDate(f.mtime)}</span>
-                  <button className="btn btn-sm" onClick={() => onCleanupPaths([f.path], f.size)}>清理</button>
+                  <button className="btn btn-sm" onClick={() => onCleanupPaths([f.path], f.size)}>{t('gov.clean')}</button>
                 </div>
               ))}
-              {big.length === 0 && <div className="gov-empty">没有超过 10MB 的文件</div>}
+              {big.length === 0 && <div className="gov-empty">{t('gov.noBig')}</div>}
             </div>
             <div className="gov-footer">
-              <span>共 <b>{big.length}</b> 项 · 合计 {formatBytes(bigBytes)}</span>
+              <span>{t('gov.total', { n: big.length, size: formatBytes(bigBytes) })}</span>
               <button className="btn primary" disabled={big.length === 0}
-                onClick={() => onCleanupPaths(big.map((f) => f.path), bigBytes)}>全部加入清理</button>
+                onClick={() => onCleanupPaths(big.map((f) => f.path), bigBytes)}>{t('gov.cleanAll')}</button>
             </div>
           </>
         )}
 
         {tab === 'temp' && (
           <>
-            <p>按扩展名与路径规则识别的临时/缓存文件。基于当前已加载的扫描树，请确认后再清理。</p>
+            <p>{t('gov.tempDesc')}</p>
             <div className="gov-list">
-              {temps.map((t: TempFile) => (
-                <div key={t.node.id} className="gov-big-row">
+              {temps.map((x) => (
+                <div key={x.node.id} className="gov-big-row">
                   <i className="dot c-series-6" />
-                  <button className="gov-name" onClick={() => onLocate(t.node)} title={t.node.path}>{t.node.name}</button>
-                  <span className="gov-reason">{t.reason}</span>
-                  <span className="gov-size">{formatBytes(t.node.total)}</span>
-                  <button className="btn btn-sm" onClick={() => onCleanupPaths([t.node.path], t.node.total)}>清理</button>
+                  <button className="gov-name" onClick={() => onLocate(x.node)} title={x.node.path}>{x.node.name}</button>
+                  <span className="gov-reason">{t(x.reason, { ext: x.ext || '' })}</span>
+                  <span className="gov-size">{formatBytes(x.node.total)}</span>
+                  <button className="btn btn-sm" onClick={() => onCleanupPaths([x.node.path], x.node.total)}>{t('gov.clean')}</button>
                 </div>
               ))}
-              {temps.length === 0 && <div className="gov-empty">未识别到临时/缓存文件</div>}
+              {temps.length === 0 && <div className="gov-empty">{t('gov.noTemp')}</div>}
             </div>
             <div className="gov-footer">
-              <span>共 <b>{temps.length}</b> 项 · 可释放约 <b className="ok">{formatBytes(tempBytes)}</b></span>
+              <span>{t('gov.totalReclaim', { n: temps.length, size: formatBytes(tempBytes) })}</span>
               <button className="btn primary" disabled={temps.length === 0}
-                onClick={() => onCleanupPaths(temps.map((t) => t.node.path), tempBytes)}>全部加入清理</button>
+                onClick={() => onCleanupPaths(temps.map((x) => x.node.path), tempBytes)}>{t('gov.cleanAll')}</button>
             </div>
           </>
         )}

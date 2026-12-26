@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FileCategory, FileNode } from '../types'
-import { CATEGORY_COLOR_INDEX, CATEGORY_LABEL, formatBytes, formatDate } from '../types'
+import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
 import {
   buildIndex, searchIndexDetailed, hasCriteria, checkQuerySyntax, parseSize,
   localDayStart, localDayEnd, timestampToLocalDate,
   type SearchCriteria, type SearchIndex, EMPTY_CRITERIA,
 } from '../search'
+import { useI18n, type MessageKey } from '../i18n'
 
 interface Props {
   root: FileNode
@@ -21,11 +22,11 @@ const ROW_H = 44       // 结果行高（px，含路径副行）
 const VIEW_H = 264     // 结果视口高度
 const LIMIT = 500
 const QUICK = ['file:', 'folder:', 'path:', 'ext:png;jpg', 'size:>10mb', 'dm:7days', '*.png | *.jpg', '!tmp', '!.', '<*.png | *.jpg>']
-const SYNTAX_TIPS = '空格=AND  |=OR  !=NOT  < >分组  " "短语  *任意字符 ?单字符（含通配符默认整名）  |  \\docs目录限定 G:\\dir\\目录限定 d:盘符 !.无扩展名  |  path: file: folder: case: wfn: ww: regex: size:>10mb size:10mb ext:png;jpg dm:7days dm:today parent: infolder:'
 
 type SortMode = 'size' | 'name' | 'mtime'
 
 export default function SearchPanel({ root, index: externalIndex, criteria, onCriteriaChange, onLocate, onClose }: Props) {
+  const { t, locale } = useI18n()
   const [minText, setMinText] = useState('')
   const [maxText, setMaxText] = useState('')
   const [textInput, setTextInput] = useState(criteria.text)
@@ -74,10 +75,10 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   const hits = useMemo(() => {
     if (sortMode === 'size') return outcome.hits
     const arr = [...outcome.hits]
-    if (sortMode === 'name') arr.sort((a, b) => a.node.name.localeCompare(b.node.name, 'zh-CN'))
+    if (sortMode === 'name') arr.sort((a, b) => a.node.name.localeCompare(b.node.name, locale))
     else arr.sort((a, b) => b.node.mtime - a.node.mtime)
     return arr
-  }, [outcome.hits, sortMode])
+  }, [outcome.hits, sortMode, locale])
 
   // 条件变化时回到结果顶部
   useEffect(() => { setScrollTop(0) }, [criteria, sortMode])
@@ -92,7 +93,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   return (
     <div className="search-panel" onMouseLeave={() => setHover(null)}>
       <div className="sp-head">
-        <span className="sp-title">高级检索</span>
+        <span className="sp-title">{t('search.title')}</span>
         <button className="btn-icon" onClick={onClose}>×</button>
       </div>
 
@@ -103,57 +104,57 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') applyText(textInput, true) }}
-            placeholder="Everything 语法：bg bin、*.png | *.bin、ext:png;bin、size:>10mb、path:docs"
+            placeholder={t('search.placeholder')}
           />
         </div>
         <div className={`sp-hint${syntaxError ? ' sp-hint-error' : ''}`}>
-          {syntaxError || SYNTAX_TIPS}
+          {syntaxError || t('search.syntaxTips')}
         </div>
 
         <div className="sp-row sp-quick">
           {QUICK.map((q) => (
             <button key={q} className="sp-chip"
-              onClick={() => setTextInput((t) => (t ? t + ' ' + q : q))}>{q}</button>
+              onClick={() => setTextInput((t0) => (t0 ? t0 + ' ' + q : q))}>{q}</button>
           ))}
         </div>
 
         <div className="sp-row">
           <label className="sp-check"><input type="checkbox" checked={criteria.searchPath}
-            onChange={(e) => set({ searchPath: e.target.checked })} />匹配完整路径</label>
-          <span className="sp-hint" style={{ padding: 0 }}>或查询中用 path: 前缀 / 含 \ 的路径</span>
+            onChange={(e) => set({ searchPath: e.target.checked })} />{t('search.searchPath')}</label>
+          <span className="sp-hint" style={{ padding: 0 }}>{t('search.pathHint')}</span>
           <span className="crumb-spacer" />
-          <label className="sp-date">排序
+          <label className="sp-date">{t('search.sort')}
             <select className="sp-select sp-sort" value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)}>
-              <option value="size">按大小</option>
-              <option value="name">按名称</option>
-              <option value="mtime">按修改时间</option>
+              <option value="size">{t('search.sortSize')}</option>
+              <option value="name">{t('search.sortName')}</option>
+              <option value="mtime">{t('search.sortMtime')}</option>
             </select>
           </label>
         </div>
 
         <div className="sp-row">
           <select className="sp-select" value={criteria.category || ''} onChange={(e) => set({ category: (e.target.value || null) as FileCategory | null })}>
-            <option value="">全部类型</option>
-            {CATS.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+            <option value="">{t('search.allTypes')}</option>
+            {CATS.map((c) => <option key={c} value={c}>{t(`category.${c}` as MessageKey)}</option>)}
           </select>
-          <label className="sp-check"><input type="checkbox" checked={criteria.filesOnly} onChange={(e) => set({ filesOnly: e.target.checked, dirsOnly: false })} />仅文件</label>
-          <label className="sp-check"><input type="checkbox" checked={criteria.dirsOnly} onChange={(e) => set({ dirsOnly: e.target.checked, filesOnly: false })} />仅文件夹</label>
+          <label className="sp-check"><input type="checkbox" checked={criteria.filesOnly} onChange={(e) => set({ filesOnly: e.target.checked, dirsOnly: false })} />{t('search.filesOnly')}</label>
+          <label className="sp-check"><input type="checkbox" checked={criteria.dirsOnly} onChange={(e) => set({ dirsOnly: e.target.checked, filesOnly: false })} />{t('search.dirsOnly')}</label>
         </div>
 
         <div className="sp-row">
-          <input className="sp-input sp-small" value={minText} onChange={(e) => setMinText(e.target.value)} placeholder="最小 如 100MB" />
+          <input className="sp-input sp-small" value={minText} onChange={(e) => setMinText(e.target.value)} placeholder={t('search.minSize')} />
           <span className="sp-sep">—</span>
-          <input className="sp-input sp-small" value={maxText} onChange={(e) => setMaxText(e.target.value)} placeholder="最大 如 1G" />
-          <button className="btn btn-sm" onClick={applySize}>应用</button>
+          <input className="sp-input sp-small" value={maxText} onChange={(e) => setMaxText(e.target.value)} placeholder={t('search.maxSize')} />
+          <button className="btn btn-sm" onClick={applySize}>{t('search.apply')}</button>
         </div>
 
         <div className="sp-row">
-          <label className="sp-date">修改日期从
+          <label className="sp-date">{t('search.modifiedFrom')}
             <input type="date" className="sp-date-input"
               value={timestampToLocalDate(criteria.modifiedAfter)}
               onChange={(e) => set({ modifiedAfter: localDayStart(e.target.value) })} />
           </label>
-          <label className="sp-date">到
+          <label className="sp-date">{t('search.to')}
             <input type="date" className="sp-date-input"
               value={timestampToLocalDate(criteria.modifiedBefore)}
               onChange={(e) => set({ modifiedBefore: localDayEnd(e.target.value) })} />
@@ -164,19 +165,19 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
           <button className="btn btn-sm" onClick={() => {
             setMinText(''); setMaxText(''); setTextInput(''); setScrollTop(0)
             onCriteriaChange({ ...EMPTY_CRITERIA })
-          }}>清空条件</button>
+          }}>{t('search.clear')}</button>
         </div>
       </div>
 
       <div className="sp-result-head">
         {outcome.error ? (
-          <span className="sp-hint-error">语法错误，已停止检索：{outcome.error}</span>
+          <span className="sp-hint-error">{t('search.syntaxError', { msg: outcome.error })}</span>
         ) : hasCriteria(criteria) ? (
-          <span>找到 {outcome.totalMatches.toLocaleString()} 项 · {outcome.elapsed.toFixed(1)}ms</span>
+          <span>{t('search.found', { n: outcome.totalMatches.toLocaleString(), ms: outcome.elapsed.toFixed(1) })}</span>
         ) : (
-          <span>已索引 {index.entries.length.toLocaleString()} 项，设置条件开始检索</span>
+          <span>{t('search.indexed', { n: index.entries.length.toLocaleString() })}</span>
         )}
-        {outcome.truncated && <span className="sp-warn">显示前 {hits.length} 项（按大小降序）</span>}
+        {outcome.truncated && <span className="sp-warn">{t('search.showingTop', { n: hits.length })}</span>}
       </div>
 
       <div className="sp-results" style={{ height: VIEW_H, overflowY: 'auto' }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
@@ -203,7 +204,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
             })}
           </div>
         )}
-        {hasCriteria(criteria) && !outcome.error && hits.length === 0 && <div className="sp-empty">没有匹配项</div>}
+        {hasCriteria(criteria) && !outcome.error && hits.length === 0 && <div className="sp-empty">{t('search.noMatch')}</div>}
       </div>
       {hover && (
         <div className="float-tip" style={{
