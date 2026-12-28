@@ -39,7 +39,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// Resolve `.` / `..` and return a canonical absolute Windows path.
 /// Rejects UNC, device, and extended-length paths: the application only operates on local drive letters.
-fn normalize_path(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn normalize_path(path: &str) -> Result<PathBuf, String> {
     let trimmed = path.trim();
     let bytes = trimmed.as_bytes();
     if bytes.len() < 3
@@ -60,7 +60,7 @@ fn normalize_path(path: &str) -> Result<PathBuf, String> {
 }
 
 /// Safety check: reject system-critical paths, drive roots, and non-normalized paths.
-fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
     let safe_path = normalize_path(path)?;
     let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
     let without_root = lower.trim_end_matches('\\');

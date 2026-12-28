@@ -25,7 +25,6 @@ pub fn run(pending_scan: Option<String>) {
             commands::delete_snapshot,
             commands::compare_snapshot,
             commands::compare_snapshots,
-            commands::cleanup_demo,
             commands::cleanup_files,
             commands::check_risk,
             commands::open_file,
@@ -39,24 +38,34 @@ pub fn run(pending_scan: Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    use crate::models::*;
+
+    fn make_result(drive: &str, total_bytes: u64, root_total: u64, files: &[(&str, u64)]) -> ScanResult {
+        let children: Vec<FileNode> = files.iter().map(|(name, size)| FileNode {
+            id: (*name).into(), name: (*name).rsplit('\\').next().unwrap_or(*name).into(),
+            path: (*name).into(), node_type: "file".into(), size: *size, total: *size,
+            file_count: 0, mtime: 0, category: FileCategory::Other, children: None,
+        }).collect();
+        ScanResult {
+            meta: ScanMeta {
+                drive: drive.into(), scanned_at: 0, duration_ms: 0, file_count: children.len() as u64,
+                dir_count: 1, total_bytes, truncated: false, skipped: Vec::new(),
+                engine: "test".into(),
+            },
+            root: FileNode {
+                id: drive.into(), name: drive.into(), path: format!("{}\\", drive),
+                node_type: "dir".into(), size: 0, total: root_total, file_count: children.len() as u64,
+                mtime: 0, category: FileCategory::Other, children: Some(children),
+            },
+            type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
+        }
+    }
+
     /// Verify ScanResult JSON field naming matches the frontend types.ts contract (camelCase)
     /// without depending on any local drive letter.
     #[test]
     fn test_scan_result_contract() {
-        use crate::models::*;
-        let r = ScanResult {
-            meta: ScanMeta {
-                drive: "C:".into(), scanned_at: 0, duration_ms: 0, file_count: 0,
-                dir_count: 0, total_bytes: 0, truncated: false, skipped: Vec::new(),
-                engine: "test".into(),
-            },
-            root: FileNode {
-                id: "C:\\".into(), name: "C:".into(), path: "C:\\".into(),
-                node_type: "dir".into(), size: 0, total: 0, file_count: 0,
-                mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
-            },
-            type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
-        };
+        let r = make_result("C:", 0, 0, &[]);
         let j = serde_json::to_value(&r).unwrap();
         let keys: Vec<&str> = j.as_object().unwrap().keys().map(|s| s.as_str()).collect();
         assert!(keys.contains(&"typeStats"), "Fields should be camelCase");
@@ -65,5 +74,117 @@ mod tests {
         assert!(meta["scannedAt"].is_u64(), "scannedAt should exist");
         assert!(meta["durationMs"].is_u64(), "durationMs should exist");
         assert!(meta["engine"].is_string(), "engine should exist");
+    }
+
+    /// C1/H8 regression: canonicalization must block `..` traversal and protect system paths on all drives.
+    #[test]
+    fn test_cleanup_path_normalization_and_protection() {
+        let blocked = [
+            "C:\\Temp\\..\\Windows\\System32\\config\\SAM",
+            "C:/temp/../PROGRAM FILES/app.exe",
+            "C:\\Temp\\..\\..\\Users\\me\\doc.txt",
+            "C:\\",
+            "C:/",
+            "C:\\pagefile.sys",
+            "C:\\hiberfil.sys",
+            "D:\\Windows\\System32\\driver.sys",
+            "D:\\Program Files\\app.exe",
+            "D:\\pagefile.sys",
+            "\\\\server\\share\\file.txt",
+            "C:relative\\file.txt",
+        ];
+        for p in blocked {
+            assert!(crate::cleanup::is_safe_to_delete(p).is_err(), "should reject: {p}");
+            assert_eq!(crate::cleanup::risk_level(p), "protected", "risk should be protected: {p}");
+        }
+        let allowed = ["C:\\Temp\\user\\a.txt", "D:\\Data\\report.docx", "E:\\Work\\sub\\file.bin"];
+        for p in allowed {
+            assert!(crate::cleanup::is_safe_to_delete(p).is_ok(), "should allow: {p}");
+            assert_eq!(crate::cleanup::risk_level(p), "safe", "risk should be safe: {p}");
+        }
+        assert_eq!(
+            crate::cleanup::normalize_path("C:\\Temp\\..\\Data\\a.txt").unwrap(),
+            std::path::PathBuf::from("C:\\Data\\a.txt")
+        );
+    }
+
+    /// H4 regression: civil date conversions and month lengths used by the scheduler.
+    #[test]
+    fn test_schedule_calendar_helpers() {
+        assert_eq!(crate::schedule::days_from_civil(1970, 1, 1), 0);
+        assert_eq!((0i64 + 4).rem_euclid(7), 4, "1970-01-01 was Thursday");
+        for (y, m, d) in [(1970, 1, 1), (2024, 2, 29), (2026, 12, 28), (2031, 3, 15)] {
+            let days = crate::schedule::days_from_civil(y, m, d);
+            assert_eq!(crate::schedule::civil_from_days(days), (y, m, d));
+        }
+        assert_eq!(crate::schedule::days_in_month(2024, 2), 29);
+        assert_eq!(crate::schedule::days_in_month(2026, 2), 28);
+        assert_eq!(crate::schedule::days_in_month(2000, 2), 29);
+        assert_eq!(crate::schedule::days_in_month(1900, 2), 28);
+        assert_eq!(crate::schedule::days_in_month(2026, 4), 30);
+    }
+
+    /// H4 regression: daily/weekly/monthly/hourly schedules produce a future local due time.
+    #[test]
+    fn test_schedule_next_due() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        let offset = crate::schedule::local_time(now).offset_secs;
+
+        let daily = ScheduleConfig {
+            enabled: true, drive: "C:".into(), interval: "daily".into(),
+            hour: 3, minute: 15, weekday: None, day_of_month: None,
+        };
+        let due = crate::schedule::next_due(&daily, now, 0).unwrap();
+        assert!(due > now);
+        assert!(due <= now + 2 * 86400);
+        let local = (due as i64 + offset).rem_euclid(86400);
+        assert_eq!(local, 3 * 3600 + 15 * 60);
+
+        let weekly = ScheduleConfig {
+            interval: "weekly".into(), hour: 23, minute: 59,
+            weekday: Some(5), ..daily.clone()
+        };
+        let due = crate::schedule::next_due(&weekly, now, 0).unwrap();
+        assert!(due > now && due <= now + 8 * 86400);
+        let days = (due as i64 + offset).div_euclid(86400);
+        assert_eq!((days + 4).rem_euclid(7), 5, "weekly due must land on Friday");
+        assert_eq!((due as i64 + offset).rem_euclid(86400), 23 * 3600 + 59 * 60);
+
+        let monthly = ScheduleConfig {
+            interval: "monthly".into(), day_of_month: Some(31), ..daily.clone()
+        };
+        let due = crate::schedule::next_due(&monthly, now, 0).unwrap();
+        assert!(due > now && due <= now + 62 * 86400);
+        let (_, _, dom) = crate::schedule::civil_from_days((due as i64 + offset).div_euclid(86400));
+        assert!(dom == 31 || dom == 30 || dom == 29 || dom == 28, "clamped month end");
+
+        let hourly = ScheduleConfig { interval: "hours:6".into(), ..daily.clone() };
+        let due = crate::schedule::next_due(&hourly, now, 0).unwrap();
+        assert!(due >= now + 6 * 3600 && due <= now + 6 * 3600 + 5);
+    }
+
+    /// H1/M10 regression: snapshot diffs take the path union, emit one Total usage row,
+    /// use saturating deltas, and reject cross-drive comparisons.
+    #[test]
+    fn test_diff_results_union_and_total_usage() {
+        let a = make_result("C:", 900, 300, &[("C:\\a.txt", 100), ("C:\\b.txt", 200)]);
+        let b = make_result("C:", 1000, 200, &[("C:\\a.txt", 150), ("C:\\c.txt", 50)]);
+        let d = crate::commands::diff_results(&a, &b).unwrap();
+        assert!(d.iter().any(|e| e.path == "C:\\b.txt" && e.kind == "removed" && e.delta == -200));
+        assert!(d.iter().any(|e| e.path == "C:\\c.txt" && e.kind == "added" && e.delta == 50));
+        assert!(d.iter().any(|e| e.path == "C:\\a.txt" && e.kind == "grown" && e.delta == 50));
+        assert_eq!(d.iter().filter(|e| e.path == "__total_usage__").count(), 1);
+        assert_eq!(d.iter().find(|e| e.path == "__total_usage__").unwrap().delta, 100);
+
+        // When metadata total matches the root total on both sides, no extra Total usage row is emitted.
+        let c = make_result("C:", 200, 200, &[("C:\\a.txt", 150), ("C:\\c.txt", 50)]);
+        let d_after = make_result("C:", 300, 300, &[("C:\\a.txt", 250), ("C:\\c.txt", 50)]);
+        let d2 = crate::commands::diff_results(&c, &d_after).unwrap();
+        assert_eq!(d2.iter().filter(|e| e.path == "__total_usage__").count(), 0);
+        assert!(d2.iter().any(|e| e.path == "C:\\a.txt" && e.delta == 100));
+
+        let other = make_result("D:", 0, 0, &[]);
+        assert!(crate::commands::diff_results(&a, &other).is_err());
     }
 }

@@ -32,7 +32,7 @@ fn now_secs() -> u64 {
 }
 
 /// Days since 1970-01-01 for a Gregorian date (Howard Hinnant's algorithm).
-fn days_from_civil(y: i64, m: u64, d: u64) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: u64, d: u64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -43,7 +43,7 @@ fn days_from_civil(y: i64, m: u64, d: u64) -> i64 {
 }
 
 /// Gregorian date from days since 1970-01-01.
-fn civil_from_days(z: i64) -> (i64, u64, u64) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, u64, u64) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = z - era * 146097;
@@ -56,7 +56,7 @@ fn civil_from_days(z: i64) -> (i64, u64, u64) {
     (y + if m <= 2 { 1 } else { 0 }, m as u64, d as u64)
 }
 
-fn days_in_month(y: i64, m: u64) -> u32 {
+pub(crate) fn days_in_month(y: i64, m: u64) -> u32 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -65,12 +65,12 @@ fn days_in_month(y: i64, m: u64) -> u32 {
     }
 }
 
-struct LocalTime {
+pub(crate) struct LocalTime {
     days: i64,
-    offset_secs: i64,
+    pub(crate) offset_secs: i64,
 }
 
-fn local_time(utc_secs: u64) -> LocalTime {
+pub(crate) fn local_time(utc_secs: u64) -> LocalTime {
     #[cfg(windows)]
     {
         use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -88,7 +88,7 @@ fn local_time(utc_secs: u64) -> LocalTime {
 }
 
 /// Compute the next scheduled Unix epoch strictly after `after_secs` (and after `now_secs`).
-fn next_due(cfg: &ScheduleConfig, now_secs: u64, after_secs: u64) -> Option<u64> {
+pub(crate) fn next_due(cfg: &ScheduleConfig, now_secs: u64, after_secs: u64) -> Option<u64> {
     let hour = cfg.hour.min(23);
     let minute = cfg.minute.min(59);
     let lt = local_time(now_secs);

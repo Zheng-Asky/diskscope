@@ -167,7 +167,7 @@ fn node_display_name(path: &str) -> String {
     if name.is_empty() { path.to_string() } else { name.to_string() }
 }
 
-fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Vec<DiffEntry>, String> {
+pub(crate) fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Vec<DiffEntry>, String> {
     if !before.meta.drive.eq_ignore_ascii_case(&after.meta.drive) {
         return Err(format!("Cannot compare snapshots from different drives ({} vs {})",
             before.meta.drive, after.meta.drive));
@@ -230,11 +230,6 @@ pub fn compare_snapshots(a: String, b: String) -> Result<Vec<DiffEntry>, String>
     let sa = load_snapshot(a)?;
     let sb = load_snapshot(b)?;
     diff_results(&sa.result, &sb.result)
-}
-
-#[tauri::command]
-pub fn cleanup_demo(paths: Vec<String>, bytes: u64) -> String {
-    format!("Prototype demo: generated cleanup list with {} items, estimated {} bytes to free (no real deletion performed)", paths.len(), bytes)
 }
 
 /// Real cleanup: move to the Recycle Bin and return per-item results
