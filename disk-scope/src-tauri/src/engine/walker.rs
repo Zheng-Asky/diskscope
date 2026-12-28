@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-const EXCLUDE: &[&str] = &[
+pub(crate) const EXCLUDE: &[&str] = &[
     "$recycle.bin", "system volume information", "node_modules", ".git",
     ".svn", "__pycache__", ".cache", "thumbs.db", "desktop.ini",
 ];
@@ -113,7 +113,7 @@ fn prune(node: &mut FileNode, max_children: usize) {
             let n = rest.len();
             kids.push(FileNode {
                 id: format!("{}::__others__", node.path), name: format!("Other {} items", n),
-                path: node.path.clone(), node_type: "dir".into(), size: 0, total,
+                path: format!("{}\\\\__others__", node.path), node_type: "virtual".into(), size: 0, total,
                 file_count: fc, mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
             });
         }
@@ -155,7 +155,8 @@ pub fn scan_walk(root_path: &str, max_depth: usize, max_files: usize, max_childr
             }
         }
     }
-    dups.sort_by(|a, b| (b.size * (b.files.len() as u64 - 1)).cmp(&(a.size * (a.files.len() as u64 - 1))));
+    dups.sort_by(|a, b| b.size.saturating_mul(b.files.len() as u64 - 1)
+        .cmp(&a.size.saturating_mul(a.files.len() as u64 - 1)));
     dups.truncate(50);
 
     let duration = started.elapsed().as_millis() as u64;

@@ -35,7 +35,10 @@ function createWindow() {
   win.loadURL(devUrl)
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    try {
+      const u = new URL(url)
+      if (u.protocol === 'https:' || u.protocol === 'http:') shell.openExternal(u.toString())
+    } catch { /* reject malformed URLs */ }
     return { action: 'deny' }
   })
 }

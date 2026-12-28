@@ -27,6 +27,7 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
   const { t } = useI18n()
   const [executing, setExecuting] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [execError, setExecError] = useState('')
   const [result, setResult] = useState<CleanupResult | null>(null)
 
   const safeItems = items.filter((i) => i.risk === 'safe')
@@ -36,6 +37,7 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
 
   const execute = async () => {
     setExecuting(true)
+    setExecError('')
     try {
       const res = await api.cleanup(safeItems.map((i) => i.path))
       // Browser demo backend does not report freed space; estimate locally from the list size
@@ -44,6 +46,8 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
       }
       setResult(res)
       onExecuted(res)
+    } catch (e) {
+      setExecError(t('cleanup.execFailed', { msg: (e as Error).message }))
     } finally {
       setExecuting(false)
       setConfirming(false)
@@ -61,7 +65,7 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
             <div className="cs-stat"><span>{t('cleanup.freed')}</span><b className="ok">{formatBytes(result.freedBytes)}</b></div>
           </div>
           <div className="cleanup-note">
-            {result.toRecycleBin ? t('cleanup.noteBin') : t('cleanup.noteDemo')}
+            {result.toRecycleBin ? t('cleanup.noteBin') : (isTauri ? t('cleanup.notePermanent') : t('cleanup.noteDemo'))}
           </div>
           <div className="modal-list">
             {result.items.map((it) => (
@@ -107,6 +111,8 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
               <span>{t('cleanup.summary', { n: safeItems.length, size: formatBytes(totalBytes) })}</span>
               {protectedItems.length > 0 && <span className="cleanup-warn">{t('cleanup.warnProtected', { n: protectedItems.length })}</span>}
             </div>
+
+            {execError && <div className="cleanup-warn">{execError}</div>}
 
             {confirming ? (
               <div className="confirm-box">

@@ -2,49 +2,104 @@
 // Licensed under the MIT License (see LICENSE).
 
 //! File cleanup: move to Recycle Bin (recoverable)
-//! Safety measures: path whitelist validation, system directory protection, root protection, per-item result logging
+//! Safety measures: canonical path validation, system directory protection on every drive,
+//! root system file protection, per-item result logging, and Recycle Bin capability detection.
 use crate::models::{CleanupItemResult, CleanupResult};
+use std::collections::HashSet;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use windows::core::PCWSTR;
+use windows::Win32::Storage::FileSystem::{
+    GetDriveTypeW, GetFullPathNameW, GetVolumePathNameW, FILE_ATTRIBUTE_REPARSE_POINT,
+};
 use windows::Win32::UI::Shell::{
     SHFileOperationW, SHFILEOPSTRUCTW, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
     FOF_NOERRORUI, FOF_SILENT,
 };
 
-/// Safety check: reject system-critical paths, drive roots, and relative paths
-fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
-    let p = Path::new(path);
-    if !p.is_absolute() {
-        return Err("Rejected: not an absolute path".into());
-    }
-    // Normalize: strip trailing separators
-    let norm = p.to_path_buf();
-    let lower = path.to_lowercase().replace('/', "\\");
+const DRIVE_FIXED: u32 = 3;
 
-    // Drive root (e.g. C:\) is protected
-    let trimmed = lower.trim_end_matches('\\');
-    if trimmed.len() == 2 && trimmed.ends_with(':') {
-        return Err("Rejected: drive root cannot be deleted".into());
-    }
+/// Protected first-level directory names on every local drive.
+const PROTECTED_DIRS: &[&str] = &[
+    "windows", "program files", "program files (x86)", "programdata", "users",
+    "system volume information", "$recycle.bin", "recovery", "boot",
+    "$winreagent", "windows.old", "documents and settings", "msocache",
+    "perflogs", "$sysreset",
+];
 
-    // Protected system directories (including themselves)
-    let protected = [
-        "c:\\windows", "c:\\program files", "c:\\program files (x86)",
-        "c:\\programdata", "c:\\users", "c:\\system volume information",
-        "c:\\$recycle.bin", "c:\\recovery", "c:\\boot",
-    ];
-    for guard in protected {
-        if lower == guard || lower.starts_with(&format!("{}\\", guard)) {
-            return Err(format!("Rejected: protected system directory {}", guard));
-        }
-    }
-    Ok(norm)
+/// Protected root-level system files on every local drive.
+const PROTECTED_ROOT_FILES: &[&str] = &[
+    "pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log.tmp",
+    "bootmgr", "bootmgr.efi", "bootsect.bak", "$boot",
+];
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Move a single path to the Recycle Bin (FOF_ALLOWUNDO makes it recoverable)
+/// Resolve `.` / `..` and return a canonical absolute Windows path.
+/// Rejects UNC, device, and extended-length paths: the application only operates on local drive letters.
+fn normalize_path(path: &str) -> Result<PathBuf, String> {
+    let trimmed = path.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 3
+        || !bytes[0].is_ascii_alphabetic()
+        || bytes[1] != b':'
+        || (bytes[2] != b'\\' && bytes[2] != b'/')
+    {
+        return Err("Rejected: not a local absolute drive path".into());
+    }
+    let wpath = wide(trimmed);
+    let mut buf = vec![0u16; 32768];
+    let len = unsafe { GetFullPathNameW(PCWSTR(wpath.as_ptr()), Some(&mut buf), None) };
+    if len == 0 || len as usize >= buf.len() {
+        return Err("Rejected: cannot normalize path".into());
+    }
+    let normalized = String::from_utf16_lossy(&buf[..len as usize]);
+    Ok(PathBuf::from(normalized))
+}
+
+/// Safety check: reject system-critical paths, drive roots, and non-normalized paths.
+fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
+    let safe_path = normalize_path(path)?;
+    let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
+    let without_root = lower.trim_end_matches('\\');
+
+    // Drive root (e.g. C:\) is protected
+    if without_root.len() == 2 && without_root.ends_with(':') {
+        return Err("Rejected: drive root cannot be deleted".into());
+    }
+    if !lower.starts_with(|c: char| c.is_ascii_lowercase()) || lower.as_bytes().get(1) != Some(&b':') || lower.as_bytes().get(2) != Some(&b'\\') {
+        return Err("Rejected: not a normalized local drive path".into());
+    }
+
+    let rest = &lower[3..];
+    let first = rest.split('\\').next().unwrap_or("");
+    if PROTECTED_DIRS.contains(&first) {
+        return Err(format!("Rejected: protected system directory {}", first));
+    }
+    if !rest.contains('\\') && PROTECTED_ROOT_FILES.contains(&rest) {
+        return Err(format!("Rejected: protected system file {}", rest));
+    }
+    Ok(safe_path)
+}
+
+/// Whether the volume containing `path` supports Recycle Bin (fixed local disks only).
+fn recycle_supported(path: &Path) -> bool {
+    let wpath = wide(&path.to_string_lossy());
+    let mut root = vec![0u16; 32768];
+    let ok = unsafe { GetVolumePathNameW(PCWSTR(wpath.as_ptr()), &mut root) };
+    if ok.is_err() { return false }
+    let root_str: Vec<u16> = root.iter().copied().take_while(|&c| c != 0).collect();
+    if root_str.is_empty() { return false }
+    unsafe { GetDriveTypeW(PCWSTR(root_str.as_ptr())) == DRIVE_FIXED }
+}
+
+/// Move a single path to the Recycle Bin (FOF_ALLOWUNDO makes it recoverable when supported)
 fn move_to_recycle_bin(path: &PathBuf) -> Result<(), String> {
-    if !path.exists() {
-        return Err("File does not exist".into());
+    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("File does not exist: {}", e))?;
+    if meta.file_type().is_symlink() {
+        return Err("Rejected: symbolic links are not deleted".into());
     }
     // SHFileOperationW requires a double-null-terminated path list
     let mut p = path.to_string_lossy().encode_utf16().collect::<Vec<u16>>();
@@ -63,25 +118,39 @@ fn move_to_recycle_bin(path: &PathBuf) -> Result<(), String> {
     };
     let result = unsafe { SHFileOperationW(&mut op) };
     if result == 0 {
+        if op.fAnyOperationsAborted.as_bool() {
+            return Err("Operation was aborted".into());
+        }
         Ok(())
     } else {
         Err(format!("Recycle Bin operation failed (code {})", result))
     }
 }
 
+/// Directory size without following junctions / symlinks, with depth and cycle protection.
 fn dir_size(path: &Path) -> u64 {
-    let mut total = 0u64;
-    if path.is_file() {
-        return std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    }
-    if let Ok(entries) = std::fs::read_dir(path) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() { total += dir_size(&p) }
-            else if let Ok(m) = e.metadata() { total += m.len() }
+    fn walk(path: &Path, depth: usize, seen: &mut HashSet<PathBuf>) -> u64 {
+        if depth > 64 || !seen.insert(path.to_path_buf()) { return 0 }
+        let meta = match std::fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(_) => return 0,
+        };
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 { return 0 }
+        if meta.is_file() { return meta.len() }
+        if !meta.is_dir() { return 0 }
+        let mut total = 0u64;
+        if let Ok(entries) = std::fs::read_dir(path) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if let Ok(m) = std::fs::symlink_metadata(&p) {
+                    if (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 { continue }
+                    total += if m.is_dir() { walk(&p, depth + 1, seen) } else { m.len() };
+                }
+            }
         }
+        total
     }
-    total
+    walk(path, 0, &mut HashSet::new())
 }
 
 /// Batch cleanup: move all items to the Recycle Bin and record per-item results
@@ -90,6 +159,7 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     let mut succeeded = 0usize;
     let mut failed = 0usize;
     let mut freed = 0u64;
+    let mut all_recyclable = true;
 
     for path in paths {
         match is_safe_to_delete(&path) {
@@ -98,14 +168,21 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
                 results.push(CleanupItemResult { path, ok: false, message: msg });
             }
             Ok(safe_path) => {
+                let recyclable = recycle_supported(&safe_path);
                 let size = dir_size(&safe_path);
                 match move_to_recycle_bin(&safe_path) {
                     Ok(()) => {
                         succeeded += 1;
                         freed += size;
+                        all_recyclable &= recyclable;
                         results.push(CleanupItemResult {
                             path: safe_path.to_string_lossy().into_owned(),
-                            ok: true, message: "Moved to Recycle Bin".into(),
+                            ok: true,
+                            message: if recyclable {
+                                "Moved to Recycle Bin".into()
+                            } else {
+                                "Permanently deleted (Recycle Bin unavailable on this volume)".into()
+                            },
                         });
                     }
                     Err(msg) => {
@@ -123,7 +200,7 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     CleanupResult {
         ok: failed == 0,
         succeeded, failed, freed_bytes: freed, items: results,
-        to_recycle_bin: true,
+        to_recycle_bin: all_recyclable && succeeded > 0,
     }
 }
 

@@ -23,7 +23,7 @@ fn snapshot_dir() -> PathBuf {
 
 #[tauri::command]
 pub fn health() -> serde_json::Value {
-    serde_json::json!({ "ok": true, "version": "0.3.0", "engine": "rust-mft" })
+    serde_json::json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "engine": "rust-mft" })
 }
 
 /// Check whether the current process runs as administrator (used by UI to indicate whether MFT fast scan is available)
@@ -45,8 +45,18 @@ pub fn get_pending_scan(state: State<'_, PendingScan>) -> Option<String> {
 
 /// Restart self as administrator and automatically scan the specified drive
 /// Triggers one system UAC prompt; on success the current process exits and the elevated process takes over
+/// Validate a drive letter argument (e.g. "C:" or "C:\") before passing it to a shell command.
+fn validate_drive(drive: &str) -> Result<String, String> {
+    let b = drive.trim().as_bytes();
+    if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return Ok(format!("{}:", (b[0] as char).to_ascii_uppercase()));
+    }
+    Err("Invalid drive letter (expected e.g. C:)".into())
+}
+
 #[tauri::command]
 pub fn restart_as_admin(drive: String) -> Result<(), String> {
+    let drive = validate_drive(&drive)?;
     #[cfg(windows)]
     {
         use windows::core::PCWSTR;
@@ -120,17 +130,16 @@ pub fn list_snapshots() -> Vec<Snapshot> {
 }
 
 #[tauri::command]
-pub fn save_snapshot(name: String, result: ScanResult) -> String {
+pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String> {
     let id = format!("{}-{}", now_ms(), rand_suffix());
     let snap = Snapshot {
         id: id.clone(), name, created_at: now_ms(),
         drive: Some(result.meta.drive.clone()), result,
     };
     let path = snapshot_dir().join(format!("{}.json", id));
-    if let Ok(s) = serde_json::to_string(&snap) {
-        let _ = fs::write(path, s);
-    }
-    id
+    let s = serde_json::to_string(&snap).map_err(|e| format!("Failed to serialize snapshot: {}", e))?;
+    fs::write(path, s).map_err(|e| format!("Failed to save snapshot: {}", e))?;
+    Ok(id)
 }
 
 #[tauri::command]
@@ -152,8 +161,17 @@ pub fn delete_snapshot(id: String) -> Result<bool, String> {
     Ok(true)
 }
 
-#[tauri::command]
-fn diff_results(before: &ScanResult, after: &ScanResult) -> Vec<DiffEntry> {
+fn node_display_name(path: &str) -> String {
+    let trimmed = path.trim_end_matches('\\');
+    let name = trimmed.rsplit('\\').next().unwrap_or(trimmed);
+    if name.is_empty() { path.to_string() } else { name.to_string() }
+}
+
+fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Vec<DiffEntry>, String> {
+    if !before.meta.drive.eq_ignore_ascii_case(&after.meta.drive) {
+        return Err(format!("Cannot compare snapshots from different drives ({} vs {})",
+            before.meta.drive, after.meta.drive));
+    }
     fn flatten(n: &FileNode, m: &mut std::collections::HashMap<String, u64>) {
         m.insert(n.path.clone(), n.total);
         if let Some(ref kids) = n.children { for c in kids { flatten(c, m) } }
@@ -169,45 +187,48 @@ fn diff_results(before: &ScanResult, after: &ScanResult) -> Vec<DiffEntry> {
     for k in keys {
         let b = *before_map.get(k).unwrap_or(&0);
         let a = *after_map.get(k).unwrap_or(&0);
-        let delta = a as i64 - b as i64;
+        let delta = (a as i128 - b as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
         if delta == 0 { continue }
         let kind = if b == 0 { "added" } else if a == 0 { "removed" }
                    else if delta > 0 { "grown" } else { "shrunk" };
         out.push(DiffEntry {
             path: k.clone(),
-            name: k.split('\\').last().unwrap_or(k).to_string(),
+            name: node_display_name(k),
             kind: kind.into(), delta, before: b, after: a,
         });
     }
-    // Total-level change (the tree may be pruned, but meta still reflects real usage)
+    // Total-level change: only when meta.totalBytes differs from the root node total
+    // (the tree may be pruned), using a dedicated key to avoid duplicate rows.
     let mb = before.meta.total_bytes;
     let ma = after.meta.total_bytes;
-    let td = ma as i64 - mb as i64;
-    if td != 0 && !out.iter().any(|e| e.name == "Total usage") {
+    let td = (ma as i128 - mb as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+    if td != 0 && (mb != before.root.total || ma != after.root.total)
+        && !out.iter().any(|e| e.path == "__total_usage__")
+    {
         out.push(DiffEntry {
-            path: before.meta.drive.clone(),
+            path: "__total_usage__".into(),
             name: "Total usage".into(),
             kind: if td > 0 { "grown" } else { "shrunk" }.into(),
             delta: td, before: mb, after: ma,
         });
     }
-    out.sort_by(|a, b| (b.delta.abs()).cmp(&(a.delta.abs())));
+    out.sort_by(|a, b| (b.delta.unsigned_abs()).cmp(&(a.delta.unsigned_abs())));
     out.truncate(300);
-    out
+    Ok(out)
 }
 
 #[tauri::command]
-pub fn compare_snapshot(a: String, current: Option<ScanResult>) -> Vec<DiffEntry> {
-    let snap = match load_snapshot(a) { Ok(s) => s, Err(_) => return Vec::new() };
-    let target = match current { Some(c) => c, None => return Vec::new() };
+pub fn compare_snapshot(a: String, current: Option<ScanResult>) -> Result<Vec<DiffEntry>, String> {
+    let snap = load_snapshot(a)?;
+    let target = current.ok_or_else(|| "Missing current scan result".to_string())?;
     diff_results(&snap.result, &target)
 }
 
 /// Compare snapshot A vs snapshot B
 #[tauri::command]
-pub fn compare_snapshots(a: String, b: String) -> Vec<DiffEntry> {
-    let sa = match load_snapshot(a) { Ok(s) => s, Err(_) => return Vec::new() };
-    let sb = match load_snapshot(b) { Ok(s) => s, Err(_) => return Vec::new() };
+pub fn compare_snapshots(a: String, b: String) -> Result<Vec<DiffEntry>, String> {
+    let sa = load_snapshot(a)?;
+    let sb = load_snapshot(b)?;
     diff_results(&sa.result, &sb.result)
 }
 
@@ -264,18 +285,6 @@ pub fn check_risk(path: String) -> String {
     crate::cleanup::risk_level(&path).to_string()
 }
 
-/// Generate an HTML report (self-contained; frontend exports file or prints to PDF)
-#[tauri::command]
-pub fn generate_html_report(result: ScanResult, diff: Option<Vec<DiffEntry>>) -> String {
-    crate::report::generate_html(&result, diff.as_deref())
-}
-
-/// Generate a CSV file listing
-#[tauri::command]
-pub fn generate_csv_report(result: ScanResult) -> String {
-    crate::report::generate_csv(&result)
-}
-
 /// Exact content-hash dedupe (SHA-256, streaming file reads)
 #[tauri::command]
 pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
@@ -283,8 +292,8 @@ pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResu
 }
 
 fn rand_suffix() -> String {
-    let n = now_ms() % 100000;
-    format!("{:05x}", n)
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+    format!("{:08x}-{:x}", nanos, std::process::id())
 }
 
 /// Configure scheduled scans (enable / disable)

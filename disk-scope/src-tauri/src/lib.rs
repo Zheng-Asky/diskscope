@@ -6,7 +6,6 @@ mod commands;
 mod engine;
 mod hash;
 mod models;
-mod report;
 mod schedule;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -30,8 +29,6 @@ pub fn run(pending_scan: Option<String>) {
             commands::cleanup_files,
             commands::check_risk,
             commands::open_file,
-            commands::generate_html_report,
-            commands::generate_csv_report,
             commands::hash_duplicates,
             commands::configure_schedule,
             commands::schedule_status,
@@ -42,10 +39,24 @@ pub fn run(pending_scan: Option<String>) {
 
 #[cfg(test)]
 mod tests {
-    /// Verify command JSON field naming matches the frontend types.ts contract (camelCase)
+    /// Verify ScanResult JSON field naming matches the frontend types.ts contract (camelCase)
+    /// without depending on any local drive letter.
     #[test]
-    fn test_command_scan_contract() {
-        let r = crate::commands::scan_drive("G:".into(), None, None, None);
+    fn test_scan_result_contract() {
+        use crate::models::*;
+        let r = ScanResult {
+            meta: ScanMeta {
+                drive: "C:".into(), scanned_at: 0, duration_ms: 0, file_count: 0,
+                dir_count: 0, total_bytes: 0, truncated: false, skipped: Vec::new(),
+                engine: "test".into(),
+            },
+            root: FileNode {
+                id: "C:\\".into(), name: "C:".into(), path: "C:\\".into(),
+                node_type: "dir".into(), size: 0, total: 0, file_count: 0,
+                mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
+            },
+            type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
+        };
         let j = serde_json::to_value(&r).unwrap();
         let keys: Vec<&str> = j.as_object().unwrap().keys().map(|s| s.as_str()).collect();
         assert!(keys.contains(&"typeStats"), "Fields should be camelCase");

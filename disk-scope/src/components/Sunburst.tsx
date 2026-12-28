@@ -145,7 +145,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
               {hovered.node.name.length > 24 ? hovered.node.name.slice(0, 23) + '…' : hovered.node.name}
             </text>
             <text x={10} y={35} className="sb-tip-sub">
-              {formatBytes(hovered.node.total)} · {hovered.node.fileCount.toLocaleString()} files
+              {formatBytes(hovered.node.total)} · {hovered.node.fileCount.toLocaleString()} {t('view.files')}
             </text>
           </g>
         )}

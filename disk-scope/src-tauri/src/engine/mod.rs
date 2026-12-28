@@ -19,10 +19,10 @@ fn drive_root(drive: &str) -> String {
 /// Main scan entry: try MFT direct read first, fall back to recursive traversal on failure
 pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize) -> ScanResult {
     let drive = drive_root(drive);
-    let mft_result = mft::scan_mft(&drive, max_files);
+    let mft_result = mft::scan_mft(&drive, max_files, max_depth, max_children);
 
     match mft_result {
-        Ok((root, top_files, file_count, dir_count, engine_label)) => {
+        Ok(out) => {
             // MFT succeeded: recompute category stats from the tree
             fn collect(n: &FileNode, m: &mut std::collections::HashMap<FileCategory, (u64, u64)>) {
                 if n.node_type == "file" {
@@ -32,20 +32,21 @@ pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize
                 if let Some(ref kids) = n.children { for c in kids { collect(c, m) } }
             }
             let mut map = std::collections::HashMap::new();
-            collect(&root, &mut map);
-            let type_stats: Vec<TypeStat> = map.into_iter()
+            collect(&out.root, &mut map);
+            let mut type_stats: Vec<TypeStat> = map.into_iter()
                 .map(|(category, (bytes, count))| TypeStat { category, bytes, count })
                 .collect();
-            let mut type_stats = type_stats;
             type_stats.sort_by(|a, b| b.bytes.cmp(&a.bytes));
 
             ScanResult {
                 meta: ScanMeta {
-                    drive: drive.clone(), scanned_at: now_ms(), duration_ms: 0,
-                    file_count, dir_count, total_bytes: root.total, truncated: false,
-                    skipped: Vec::new(), engine: engine_label,
+                    drive: drive.clone(), scanned_at: now_ms(), duration_ms: out.duration_ms,
+                    file_count: out.file_count, dir_count: out.dir_count,
+                    total_bytes: out.root.total, truncated: out.truncated,
+                    skipped: Vec::new(), engine: out.engine_label,
                 },
-                root, type_stats, top_files, duplicate_groups: Vec::new(),
+                root: out.root, type_stats, top_files: out.top_files,
+                duplicate_groups: out.duplicate_groups,
             }
         }
         Err(_mft_err) => {

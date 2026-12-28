@@ -6,7 +6,7 @@ import type { FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes } from '../types'
 import { useI18n } from '../i18n'
 
-interface Rect { node: FileNode; x: number; y: number; w: number; h: number }
+interface Rect { node: FileNode; x: number; y: number; w: number; h: number; depth?: number }
 interface Props {
   root: FileNode
   onSelect: (n: FileNode) => void
@@ -87,7 +87,7 @@ const PAD = 3     // Directory inner padding
 function buildRects(items: FileNode[], x: number, y: number, w: number, h: number, depth: number, out: Rect[]): void {
   const rects = squarify(items, x, y, w, h)
   for (const r of rects) {
-    out.push(r)
+    out.push({ ...r, depth })
     const isDir = r.node.type === 'dir' && r.node.children && r.node.children.length > 0
     if (isDir && depth < 3 && r.w > 90 && r.h > 70) {
       const ix = r.x + PAD
@@ -111,7 +111,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
   const { t } = useI18n()
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 800, h: 480 })
-  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
   const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
@@ -132,7 +132,8 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
   }, [root, size])
 
   const total = root.total || 1
-  const activeId = hoverId || selectedId
+  const hovered = hoverIdx !== null ? rects[hoverIdx] : null
+  const activeId = hovered?.node.id || selectedId
 
   return (
     <div ref={wrapRef} className="treemap-wrap">
@@ -149,7 +150,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
           const isActive = activeId === r.node.id
           const showLabel = r.w > 54 && r.h > 26
           const showSize = r.w > 90 && r.h > 52
-          const fill = isDir ? dirColor(0) : `var(--s${idx})`
+          const fill = isDir ? dirColor(r.depth ?? 0) : `var(--s${idx})`
           const cx = r.x + r.w / 2
           const label = r.node.name.length > 11 ? r.node.name.slice(0, 10) + '…' : r.node.name
           // Directory labels centered in the header bar; file labels centered in the cell
@@ -169,8 +170,8 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
               }}
               onDoubleClick={() => onDrill(r.node)}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onCleanup?.(r.node) }}
-              onMouseEnter={() => setHoverId(r.node.id)}
-              onMouseLeave={() => setHoverId(null)}
+              onMouseEnter={() => setHoverIdx(i)}
+              onMouseLeave={() => setHoverIdx(null)}
             >
               <rect
                 x={r.x + 1} y={r.y + 1}
@@ -206,10 +207,8 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
         })}
 
         {/* Floating card following the pointer (same as Sunburst) */}
-        {hoverId && mouse && (() => {
-          const hit = rects.find((r) => r.node.id === hoverId)
-          if (!hit) return null
-          const n = hit.node
+        {hovered && mouse && (() => {
+          const n = hovered.node
           return (
             <g transform={`translate(${Math.min(mouse.x + 14, size.w - 200)}, ${Math.max(12, mouse.y - 12)})`} pointerEvents="none">
               <rect width={190} height={46} rx={6} className="sb-tip-bg" />

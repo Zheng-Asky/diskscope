@@ -13,10 +13,28 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return tauriInvoke<T>(cmd, args)
 }
 
+let localToken: string | null = null
+
+async function ensureLocalToken(): Promise<string | null> {
+  if (localToken) return localToken
+  try {
+    const res = await fetch('/api/health')
+    if (!res.ok) return null
+    const data = await res.json()
+    localToken = typeof data.token === 'string' ? data.token : null
+    return localToken
+  } catch { return null }
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = await ensureLocalToken()
   const res = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-DiskScope-Token': token } : {}),
+      ...(init?.headers || {}),
+    },
   })
   const data = await res.json()
   if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`)
@@ -97,10 +115,19 @@ export const api = {
       const r = await invoke<string>('check_risk', { path })
       return r === 'protected' ? 'protected' : 'safe'
     }
-    // Simple frontend check in browser mode
-    const lower = path.toLowerCase()
-    const guards = ['c:\\windows', 'c:\\program files', 'c:\\programdata', 'c:\\users', 'c:\\$recycle.bin']
-    return guards.some((g) => lower === g || lower.startsWith(g + '\\')) ? 'protected' : 'safe'
+    // Mirror the Rust safety rules in browser mode
+    const lower = path.toLowerCase().replace(/\//g, '\\')
+    if (!/^[a-z]:\\/.test(lower)) return 'protected'
+    const rest = lower.slice(3)
+    const dirs = ['windows', 'program files', 'program files (x86)', 'programdata', 'users',
+      'system volume information', '$recycle.bin', 'recovery', 'boot', '$winreagent',
+      'windows.old', 'documents and settings', 'msocache', 'perflogs', '$sysreset']
+    const rootFiles = ['pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp',
+      'bootmgr', 'bootmgr.efi', 'bootsect.bak', '$boot']
+    const first = rest.split('\\')[0]
+    if (dirs.includes(first)) return 'protected'
+    if (!rest.includes('\\') && rootFiles.includes(rest)) return 'protected'
+    return 'safe'
   },
 
   isAdmin: async (): Promise<boolean> => {
@@ -118,15 +145,11 @@ export const api = {
     throw new Error(t('err.browserElevate'))
   },
 
-  htmlReport: async (result: ScanResult, diff?: DiffEntry[]): Promise<string> => {
-    if (isTauri()) return invoke<string>('generate_html_report', { result, diff })
-    return generateHtmlReport(result, diff)
-  },
+  htmlReport: async (result: ScanResult, diff?: DiffEntry[]): Promise<string> =>
+    generateHtmlReport(result, diff),
 
-  csvReport: async (result: ScanResult): Promise<string> => {
-    if (isTauri()) return invoke<string>('generate_csv_report', { result })
-    return generateCsvReport(result)
-  },
+  csvReport: async (result: ScanResult): Promise<string> =>
+    generateCsvReport(result),
 
   hashDuplicates: async (candidates: { hash: string; size: number; files: string[] }[]): Promise<HashResult> => {
     if (isTauri()) return invoke<HashResult>('hash_duplicates', { candidates })

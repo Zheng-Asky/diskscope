@@ -83,23 +83,14 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
 
 export function getLocale(): Locale { return activeLocale }
 
-export function formatDate(ts: number): string {
-  if (!ts) return '—'
-  return new Date(ts).toLocaleString(activeLocale, {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit',
-  })
-}
-
 interface I18nValue {
   locale: Locale
   setLocale: (l: Locale) => void
   t: typeof t
-  formatDate: typeof formatDate
 }
 
 const I18nContext = createContext<I18nValue>({
-  locale: activeLocale, setLocale: applyLocale, t, formatDate,
+  locale: activeLocale, setLocale: applyLocale, t,
 })
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -114,7 +105,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (typeof document !== 'undefined') document.documentElement.lang = locale
   }, [locale])
 
-  const value = useMemo<I18nValue>(() => ({ locale, setLocale, t, formatDate }), [locale])
+  const value = useMemo<I18nValue>(() => ({ locale, setLocale, t }), [locale])
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }
 

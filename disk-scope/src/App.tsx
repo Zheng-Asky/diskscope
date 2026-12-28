@@ -79,21 +79,24 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false)
   const [smartFolders, setSmartFolders] = useState<SmartFolder[]>(() => loadSmartFolders())
 
+  const toastTimer = useRef<number | null>(null)
   const notify = useCallback((msg: string) => {
     setToast(msg)
-    window.setTimeout(() => setToast(''), 4500)
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => { setToast(''); toastTimer.current = null }, 4500)
+  }, [])
+  useEffect(() => () => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    if (quickTimer.current !== null) window.clearTimeout(quickTimer.current)
   }, [])
 
   const loadDrives = useCallback(async () => {
     try {
       const data = await api.drives()
       setDrives(data.drives)
-      if (!drive && data.drives.length) {
-        const c = data.drives.find((d) => d.name === 'C:') || data.drives[0]
-        setDrive(c.name)
-      }
+      setDrive((prev) => prev || (data.drives.find((d) => d.name === 'C:') || data.drives[0])?.name || '')
     } catch (e) { setError((e as Error).message) }
-  }, [drive])
+  }, [])
 
   const loadSnapshots = useCallback(async () => {
     try { setSnapshots((await api.snapshots()).snapshots) } catch { /* no snapshots yet */ }
@@ -103,25 +106,26 @@ export default function App() {
   const autoScanRef = useRef<string | null>(null)
 
   useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
     loadDrives(); loadSnapshots()
-    api.isAdmin().then(setIsAdmin).catch(() => setIsAdmin(false))
+    api.isAdmin().then((v) => { if (!cancelled) setIsAdmin(v) }).catch(() => {})
     // After an elevated restart: read the --scan argument and start scanning
     api.getPendingScan().then((pending) => {
-      if (pending) {
-        autoScanRef.current = pending
-        switchDrive(pending)
-      }
+      if (pending && !cancelled) { autoScanRef.current = pending; setDrive(pending) }
     }).catch(() => {})
     // Scheduled scan completion event: refresh the snapshot library and notify
     if ('__TAURI_INTERNALS__' in window) {
       import('@tauri-apps/api/event').then(({ listen }) => {
+        if (cancelled) return
         listen<{ message: string; fileCount: number }>('scan-scheduled', (e) => {
           loadSnapshots()
           notify(t('status.scheduledDone', { msg: e.payload.message, n: e.payload.fileCount.toLocaleString() }))
-        })
+        }).then((fn) => { if (cancelled) fn(); else unlisten = fn })
       }).catch(() => {})
     }
-  }, [])
+    return () => { cancelled = true; if (unlisten) unlisten() }
+  }, [loadDrives, loadSnapshots, notify, t])
 
   // Switch partition: show cached result immediately if available, otherwise reset to the initial state
   const switchDrive = useCallback((d: string) => {
@@ -265,6 +269,11 @@ export default function App() {
   const loadSnap = async (id: string) => {
     try {
       const snap = await api.loadSnapshot(id)
+      const snapDrive = snap.result?.meta?.drive
+      if (snapDrive && /^[A-Za-z]:$/.test(snapDrive)) {
+        setDrive(snapDrive)
+        resultCache.current[snapDrive] = snap.result
+      }
       setResult(snap.result); setCurrent(snap.result.root)
       setBreadcrumb([snap.result.root]); setSelected(null); setDiff(null)
       setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
@@ -301,11 +310,22 @@ export default function App() {
       if (compareBase && compareBase !== id) {
         // Snapshot-to-snapshot diff: baseline -> target
         const base = snapshots.find((s) => s.id === compareBase)
+        const baseDrive = base?.result?.meta?.drive
+        const targetDrive = target.result?.meta?.drive
+        if (baseDrive && targetDrive && baseDrive.toLowerCase() !== targetDrive.toLowerCase()) {
+          notify(t('side.compareDriveMismatch'))
+          return
+        }
         data = await api.diff(compareBase, { b: id })
         label = `${base?.name || t('diff.baseline')} → ${target.name}`
       } else {
         // Diff against the current result
         if (!result) { notify(t('side.compareNeedScan')); return }
+        const targetDrive = target.result?.meta?.drive
+        if (targetDrive && targetDrive.toLowerCase() !== result.meta.drive.toLowerCase()) {
+          notify(t('side.compareDriveMismatch'))
+          return
+        }
         data = await api.diff(id, { current: result })
         label = `${target.name} → ${t('diff.current')}`
       }
@@ -336,18 +356,24 @@ export default function App() {
   }, [addCleanupItems])
 
   const addCleanupByPath = useCallback((paths: string[], bytes: number) => {
-    addCleanupItems(paths.map((p) => ({
-      path: p, name: p.split('\\').pop() || p,
-      size: paths.length === 1 ? bytes : Math.round(bytes / paths.length),
-      category: 'other',
-    })))
-  }, [addCleanupItems])
+    const byPath = new Map(searchIndex?.entries.map((e) => [e.node.path, e.node]) || [])
+    addCleanupItems(paths.map((p) => {
+      const node = byPath.get(p)
+      return {
+        path: p,
+        name: node?.name || p.split('\\').pop() || p,
+        size: node ? node.total : (paths.length === 1 ? bytes : Math.round(bytes / paths.length)),
+        category: node?.category || 'other',
+      }
+    }))
+  }, [addCleanupItems, searchIndex])
 
   const onCleanupExecuted = async (res: CleanupResult) => {
     notify(t('cleanup.doneToast', { n: res.succeeded, size: formatBytes(res.freedBytes) }))
     setCleanupItems([])
-    // Automatically rescan after cleanup to refresh the view
-    if (res.succeeded > 0) window.setTimeout(() => doScan(), 500)
+    // Capture the drive at cleanup time so switching drives during the delay never rescans the wrong one
+    const target = drive
+    if (res.succeeded > 0) window.setTimeout(() => doScan(target), 500)
   }
 
   // Top-bar search box: debounce 150ms into search criteria; Enter applies immediately and opens the advanced panel
@@ -589,14 +615,11 @@ export default function App() {
           <InsightPanel selected={selected} result={result}
             onOpenGovernance={() => setShowGovernance(true)}
             onCleanup={(paths) => {
-              // Find the matching node in the result tree by path
-              const nodes: FileNode[] = []
-              const find = (n: FileNode) => {
-                if (paths.includes(n.path)) nodes.push(n)
-                if (n.children) n.children.forEach(find)
-              }
-              if (result) find(result.root)
-              addCleanup(nodes.length ? nodes : [])
+              // Find matching nodes in the search index (covers paths pruned from the visible tree)
+              const byPath = new Map(searchIndex?.entries.map((e) => [e.node.path, e.node]) || [])
+              const nodes = paths.map((p) => byPath.get(p)).filter((n): n is FileNode => !!n)
+              if (nodes.length === paths.length) addCleanup(nodes)
+              else addCleanupByPath(paths, 0)
             }}
             onLocate={locate} />
         </aside>
@@ -633,7 +656,7 @@ export default function App() {
       )}
 
       {showTrend && (
-        <TrendPanel snapshots={snapshots} onClose={() => setShowTrend(false)} onLoad={loadSnap} />
+        <TrendPanel snapshots={snapshots} drive={drive} onClose={() => setShowTrend(false)} onLoad={loadSnap} />
       )}
 
       {showSchedule && (

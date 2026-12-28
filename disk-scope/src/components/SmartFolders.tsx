@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import type { SearchCriteria } from '../search'
-import { hasCriteria } from '../search'
+import { EMPTY_CRITERIA, hasCriteria } from '../search'
 import { useI18n } from '../i18n'
 
 const KEY = 'diskscope.smartFolders'
@@ -17,7 +17,13 @@ export interface SmartFolder {
 export function loadSmartFolders(): SmartFolder[] {
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? JSON.parse(raw) : []
+    if (!raw) return []
+    const v = JSON.parse(raw)
+    if (!Array.isArray(v)) return []
+    return v.filter((x): x is SmartFolder =>
+      !!x && typeof x === 'object' && typeof x.id === 'string' &&
+      typeof x.name === 'string' && !!x.criteria && typeof x.criteria === 'object')
+      .map((x) => ({ ...x, criteria: { ...EMPTY_CRITERIA, ...x.criteria } }))
   } catch { return [] }
 }
 

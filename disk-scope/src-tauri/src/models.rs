@@ -164,4 +164,8 @@ pub struct ScheduleConfig {
     pub interval: String,   // "daily" | "weekly" | "monthly" | "hours:N"
     pub hour: u32,          // 0-23
     pub minute: u32,        // 0-59
+    #[serde(default)]
+    pub weekday: Option<u32>,      // 0 = Sunday .. 6 = Saturday (weekly)
+    #[serde(default)]
+    pub day_of_month: Option<u32>, // 1-31 (monthly)
 }

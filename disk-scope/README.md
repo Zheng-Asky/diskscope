@@ -15,7 +15,7 @@ This directory holds the **application project**: React 18 + TypeScript + Vite f
 npm install
 npm run tauri:dev        # Tauri desktop dev (no UAC on launch)
 npm run tauri:build      # production exe -> src-tauri/target/release/diskscope.exe
-npm run test:search      # Everything-style search regression tests (59 assertions)
+npm run test:search      # Everything-style search regression tests (84 assertions)
 npm run build            # tsc -b && vite build
 npm run dev:server       # Node scan service (browser mode, terminal 1)
 npm run dev              # Vite frontend (browser mode, terminal 2, http://127.0.0.1:5173)

@@ -88,10 +88,16 @@ export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): stri
   return h
 }
 
+function csvCell(v: string | number): string {
+  const s = String(v)
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
 export function generateCsvReport(result: ScanResult): string {
-  let out = [t('report.path'), t('report.name'), t('report.kind'), t('view.size'), t('view.fileCount'), t('view.modified')].join(',') + '\n'
+  let out = [t('report.path'), t('report.name'), t('report.kind'), t('view.size'), t('view.fileCount'), t('view.modified')]
+    .map(csvCell).join(',') + '\n'
   const walk = (n: FileNode) => {
-    out += `${n.path.replace(/"/g, '""')},${n.name.replace(/"/g, '""')},${n.type},${n.size},${n.fileCount},${n.mtime}\n`
+    out += [n.path, n.name, n.type, n.size, n.fileCount, n.mtime].map(csvCell).join(',') + '\n'
     if (n.children) n.children.forEach(walk)
   }
   walk(result.root)

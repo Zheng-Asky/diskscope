@@ -1,17 +1,19 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-//! Scheduled scan scheduler: background thread scans periodically and saves snapshots automatically
-//! Emits the Tauri event scan-scheduled on completion
+//! Scheduled scan scheduler: background thread scans periodically and saves snapshots automatically.
+//! Emits the Tauri event scan-scheduled on completion.
 use crate::engine;
 use crate::models::{ScheduleConfig, Snapshot};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
 
-static RUNNING: AtomicBool = AtomicBool::new(false);
+static STOP_FLAG: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,68 +31,171 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
-    // Local time (simplified: UTC+8 for Chinese users by default; sufficient for prototype)
-fn local_hm(secs: u64) -> (u32, u32, u32) {
-    let t = secs + 8 * 3600;
-    let day = t / 86400;
-    let rem = t % 86400;
-    (day as u32, (rem / 3600) as u32, ((rem % 3600) / 60) as u32)
+/// Days since 1970-01-01 for a Gregorian date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: u64, d: u64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy as i64;
+    era * 146097 + doe - 719468
 }
 
-fn should_run(cfg: &ScheduleConfig, last_day: u32, day: u32, hour: u32, minute: u32) -> bool {
-    if !cfg.enabled { return false }
-    if hour != cfg.hour || minute < cfg.minute || minute >= cfg.minute + 2 { return false }
-    match cfg.interval.as_str() {
-        "daily" => day != last_day,
-        "weekly" => day != last_day && (day % 7) == 0,
-        "monthly" => day != last_day && day % 30 == 0,
-        s if s.starts_with("hours:") => {
-            let n = s[6..].parse::<u64>().unwrap_or(24).max(1);
-            // Every N hours: approximate check (prototype checks every minute, triggering near the hour)
-            (now_secs() / 3600) % n == 0 && minute < 2
-        }
-        _ => false,
+/// Gregorian date from days since 1970-01-01.
+fn civil_from_days(z: i64) -> (i64, u64, u64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (y + if m <= 2 { 1 } else { 0 }, m as u64, d as u64)
+}
+
+fn days_in_month(y: i64, m: u64) -> u32 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 29 } else { 28 },
+        _ => 30,
     }
 }
 
-/// Start the scheduler thread (repeated calls stop the previous one first)
-pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) {
-    RUNNING.store(false, Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(100));
-    RUNNING.store(true, Ordering::SeqCst);
-    let flag = Arc::new(AtomicBool::new(true));
-    let stop = flag.clone();
-
-    std::thread::spawn(move || {
-        let mut last_day = 0u32;
-        while RUNNING.load(Ordering::SeqCst) && stop.load(Ordering::SeqCst) {
-            let secs = now_secs();
-            let (day, hour, minute) = local_hm(secs);
-            if should_run(&cfg, last_day, day, hour, minute) {
-                last_day = day;
-                let result = engine::scan(&cfg.drive, 7, 500_000, 150);
-                let id = format!("sched-{}", secs);
-                let snap = Snapshot {
-                    id: id.clone(), name: format!("Scheduled scan {}", secs),
-                    created_at: secs * 1000, drive: Some(cfg.drive.clone()), result: result.clone(),
-                };
-                let dir = std::env::temp_dir().join("diskscope-snapshots");
-                let _ = std::fs::create_dir_all(&dir);
-                let _ = std::fs::write(dir.join(format!("{}.json", id)),
-                    serde_json::to_string(&snap).unwrap_or_default());
-
-                let ev = ScheduleEvent {
-                    ok: true, drive: cfg.drive.clone(), file_count: result.meta.file_count,
-                    total_bytes: result.meta.total_bytes, snapshot_id: id,
-                    scanned_at: secs * 1000,
-                    message: "Scheduled scan completed; snapshot saved".into(),
-                };
-                let _ = app.emit("scan-scheduled", ev);
-            }
-            std::thread::sleep(Duration::from_secs(30));
-        }
-    });
+struct LocalTime {
+    days: i64,
+    offset_secs: i64,
 }
 
-pub fn stop() { RUNNING.store(false, Ordering::SeqCst) }
-pub fn is_running() -> bool { RUNNING.load(Ordering::SeqCst) }
+fn local_time(utc_secs: u64) -> LocalTime {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::GetLocalTime;
+        let st = unsafe { GetLocalTime() };
+        let days = days_from_civil(st.wYear as i64, st.wMonth as u64, st.wDay as u64);
+        let as_utc = (days * 86400) + (st.wHour as i64 * 3600) + (st.wMinute as i64 * 60) + st.wSecond as i64;
+        LocalTime { days, offset_secs: as_utc - utc_secs as i64 }
+    }
+    #[cfg(not(windows))]
+    {
+        let t = utc_secs as i64 + 8 * 3600;
+        let days = t.div_euclid(86400);
+        LocalTime { days, offset_secs: 8 * 3600 }
+    }
+}
+
+/// Compute the next scheduled Unix epoch strictly after `after_secs` (and after `now_secs`).
+fn next_due(cfg: &ScheduleConfig, now_secs: u64, after_secs: u64) -> Option<u64> {
+    let hour = cfg.hour.min(23);
+    let minute = cfg.minute.min(59);
+    let lt = local_time(now_secs);
+    let floor = now_secs.max(after_secs);
+
+    if let Some(rest) = cfg.interval.strip_prefix("hours:") {
+        let n = rest.parse::<u64>().unwrap_or(24).clamp(1, 24 * 30);
+        return Some(now_secs.saturating_add(n * 3600).max(floor + 1));
+    }
+
+    let max_days = match cfg.interval.as_str() {
+        "daily" => 2,
+        "weekly" => 8,
+        "monthly" => 62,
+        _ => return None,
+    };
+    let target_weekday = cfg.weekday.unwrap_or(1).min(6); // default Monday
+    let target_dom = cfg.day_of_month.unwrap_or(1).clamp(1, 31);
+    for delta in 0..=max_days {
+        let d = lt.days + delta;
+        let (y, m, dom) = civil_from_days(d);
+        let weekday = (d + 4).rem_euclid(7) as u32; // 1970-01-01 = Thursday
+        let day_ok = match cfg.interval.as_str() {
+            "daily" => true,
+            "weekly" => weekday == target_weekday,
+            "monthly" => dom == target_dom.min(days_in_month(y, m)) as u64,
+            _ => false,
+        };
+        if !day_ok { continue }
+        let epoch = (d * 86400 + hour as i64 * 3600 + minute as i64 * 60 - lt.offset_secs).max(0) as u64;
+        if epoch > floor { return Some(epoch) }
+    }
+    None
+}
+
+/// Start the scheduler thread (repeated calls stop and join the previous one first).
+pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) {
+    stop();
+    let flag = Arc::new(AtomicBool::new(true));
+    let worker_stop = flag.clone();
+    if let Ok(mut g) = STOP_FLAG.lock() { *g = Some(flag) }
+    RUNNING.store(true, Ordering::SeqCst);
+
+    let handle = std::thread::spawn(move || {
+        let mut next_run = next_due(&cfg, now_secs(), 0);
+        while worker_stop.load(Ordering::SeqCst) {
+            let now = now_secs();
+            if let Some(due) = next_run {
+                if now >= due {
+                    let secs = now;
+                    let result = engine::scan(&cfg.drive, 7, 500_000, 150);
+                    let id = format!("sched-{}-{:04x}", secs, (secs % 0xffff) as u16);
+                    let snap = Snapshot {
+                        id: id.clone(), name: format!("Scheduled scan {}", secs),
+                        created_at: secs * 1000, drive: Some(cfg.drive.clone()),
+                        result: result.clone(),
+                    };
+                    let dir = std::env::temp_dir().join("diskscope-snapshots");
+                    let saved = std::fs::create_dir_all(&dir)
+                        .and_then(|_| serde_json::to_string(&snap)
+                            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)))
+                        .and_then(|s| std::fs::write(dir.join(format!("{}.json", id)), s));
+
+                    let ev = match saved {
+                        Ok(()) => ScheduleEvent {
+                            ok: true, drive: cfg.drive.clone(),
+                            file_count: result.meta.file_count, total_bytes: result.meta.total_bytes,
+                            snapshot_id: id, scanned_at: secs * 1000,
+                            message: "Scheduled scan completed; snapshot saved".into(),
+                        },
+                        Err(e) => ScheduleEvent {
+                            ok: false, drive: cfg.drive.clone(),
+                            file_count: result.meta.file_count, total_bytes: result.meta.total_bytes,
+                            snapshot_id: String::new(), scanned_at: secs * 1000,
+                            message: format!("Scheduled scan completed but snapshot save failed: {}", e),
+                        },
+                    };
+                    let _ = app.emit("scan-scheduled", ev);
+                    next_run = next_due(&cfg, now_secs(), now);
+                }
+            }
+            for _ in 0..10 {
+                if !worker_stop.load(Ordering::SeqCst) { return }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    });
+    if let Ok(mut g) = WORKER.lock() { *g = Some(handle) }
+}
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Signal the scheduler to stop and wait for the worker to exit.
+pub fn stop() {
+    RUNNING.store(false, Ordering::SeqCst);
+    if let Ok(mut g) = STOP_FLAG.lock() {
+        if let Some(flag) = g.take() { flag.store(false, Ordering::SeqCst) }
+    }
+    if let Ok(mut g) = WORKER.lock() {
+        if let Some(handle) = g.take() {
+            // Join on a detached waiter so a long-running scan never blocks the UI command.
+            std::thread::spawn(move || { let _ = handle.join(); });
+        }
+    }
+}
+
+pub fn is_running() -> bool {
+    RUNNING.load(Ordering::SeqCst) && STOP_FLAG.lock().ok().and_then(|g| g.clone())
+        .map(|f| f.load(Ordering::SeqCst)).unwrap_or(false)
+}

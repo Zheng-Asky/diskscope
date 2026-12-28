@@ -2,12 +2,13 @@
 // Licensed under the MIT License (see LICENSE).
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Snapshot } from '../types'
+import type { FileNode, Snapshot } from '../types'
 import { formatBytes, formatDate } from '../types'
 import { useI18n } from '../i18n'
 
 interface Props {
   snapshots: Snapshot[]
+  drive: string
   onClose: () => void
   onLoad: (id: string) => void
 }
@@ -18,14 +19,14 @@ function polyline(points: { x: number; y: number }[]): string {
   return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
 }
 
-export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
+export default function TrendPanel({ snapshots, drive, onClose, onLoad }: Props) {
   const { t } = useI18n()
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null)
 
   const points = useMemo<Point[]>(() => snapshots
-    .filter((s) => s.result?.meta)
+    .filter((s) => s.result?.meta && (!drive || s.result.meta.drive.toLowerCase() === drive.toLowerCase()))
     .map((s) => ({ snap: s, bytes: s.result.meta.totalBytes, files: s.result.meta.fileCount, time: s.createdAt }))
-    .sort((a, b) => a.time - b.time), [snapshots])
+    .sort((a, b) => a.time - b.time), [snapshots, drive])
 
   // Select the latest point by default when data exists; keep the detail bar visible (do not auto-change after user picks)
   useEffect(() => {
@@ -72,16 +73,20 @@ export default function TrendPanel({ snapshots, onClose, onLoad }: Props) {
   // Fastest-growing directory (latest vs earliest snapshot, comparing total by path)
   const topGrowth = useMemo(() => {
     if (points.length < 2) return []
-    const flatten = (n: { path: string; total: number; children?: unknown[] }): Map<string, number> => {
+    const flatten = (root: FileNode): Map<string, number> => {
       const m = new Map<string, number>()
-      const walk = (x: { path: string; total: number; children?: unknown[] }) => {
-        m.set(x.path, x.total)
-        if (x.children) for (const c of x.children as { path: string; total: number; children?: unknown[] }[]) walk(c)
+      const stack: { node: FileNode; depth: number }[] = [{ node: root, depth: 0 }]
+      while (stack.length) {
+        const { node, depth } = stack.pop()!
+        m.set(node.path, node.total)
+        if (node.children && depth < 64) {
+          for (const c of node.children) stack.push({ node: c, depth: depth + 1 })
+        }
       }
-      walk(n); return m
+      return m
     }
-    const first = flatten(points[0].snap.result.root as never)
-    const last = flatten(points[points.length - 1].snap.result.root as never)
+    const first = flatten(points[0].snap.result.root)
+    const last = flatten(points[points.length - 1].snap.result.root)
     const rows: { path: string; delta: number }[] = []
     for (const [p, v] of last) {
       const d = v - (first.get(p) || 0)

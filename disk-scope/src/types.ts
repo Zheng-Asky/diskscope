@@ -139,4 +139,6 @@ export interface ScheduleConfig {
   interval: string
   hour: number
   minute: number
+  weekday?: number
+  dayOfMonth?: number
 }

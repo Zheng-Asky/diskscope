@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-// DiskScope local scan service (prototype)
-// Browser dev mode: Vite proxies /api here; Electron mode: the main process embeds the same service.
+// DiskScope local scan service (browser dev mode)
+// Vite proxies /api here; only loopback origins and a per-process local token are accepted.
 const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -11,51 +11,94 @@ const { listDrives, scanDrive } = require('./scan-engine.cjs')
 
 const PORT = Number(process.env.DISKSCOPE_PORT || 5188)
 const SNAPSHOT_DIR = path.join(__dirname, 'snapshots')
+const VERSION = '0.0.1'
+const MAX_BODY_BYTES = 256 * 1024 * 1024
+const LOCAL_TOKEN = process.env.DISKSCOPE_TOKEN || crypto.randomBytes(24).toString('hex')
+const allowedRoots = new Set()
 
 function ensureSnapshotDir() {
   if (!fs.existsSync(SNAPSHOT_DIR)) fs.mkdirSync(SNAPSHOT_DIR, { recursive: true })
 }
 
-function json(res, code, data) {
-  res.writeHead(code, {
+function isLocalOrigin(origin) {
+  try {
+    const u = new URL(origin)
+    return (u.protocol === 'http:' || u.protocol === 'https:') &&
+      ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(u.hostname)
+  } catch (_) { return false }
+}
+
+function json(req, res, code, data) {
+  const origin = req.headers.origin
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-  })
+    'Cache-Control': 'no-store',
+    'Vary': 'Origin',
+  }
+  if (origin && isLocalOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, X-DiskScope-Token'
+    headers['Access-Control-Allow-Methods'] = 'GET,POST,OPTIONS'
+  }
+  res.writeHead(code, headers)
   res.end(JSON.stringify(data))
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let buf = ''
-    req.on('data', (c) => { buf += c; if (buf.length > 2e6) req.destroy() })
-    req.on('end', () => {
-      try { resolve(buf ? JSON.parse(buf) : {}) } catch (e) { reject(e) }
+function readBody(req, res) {
+  return new Promise((resolve) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (c) => {
+      size += c.length
+      if (size > MAX_BODY_BYTES) {
+        json(req, res, 413, { error: 'Request body too large' })
+        req.destroy()
+        resolve(null)
+        return
+      }
+      chunks.push(c)
     })
-    req.on('error', reject)
+    req.on('end', () => {
+      if (size > MAX_BODY_BYTES) return resolve(null)
+      const buf = Buffer.concat(chunks).toString('utf8')
+      try { resolve(buf ? JSON.parse(buf) : {}) } catch (e) { resolve({ __parseError: e.message }) }
+    })
+    req.on('error', () => resolve(null))
   })
 }
 
+function driveRoot(drive) {
+  const s = String(drive || '').trim().replace(/\//g, '\\')
+  const m = s.match(/^([A-Za-z]):/)
+  return m ? `${m[1].toLowerCase()}:\\` : ''
+}
+
+function addAllowedRoot(drive) {
+  const root = driveRoot(drive)
+  if (root) allowedRoots.add(root)
+}
+
+function isAuthorizedPath(p) {
+  if (typeof p !== 'string' || !p) return false
+  const normalized = path.win32.resolve(p).toLowerCase()
+  for (const root of allowedRoots) {
+    if (normalized === root.slice(0, -1) || normalized.startsWith(root)) return true
+  }
+  return false
+}
+
 function compareSnapshots(a, b) {
-  const map = new Map()
-  const walk = (n) => {
+  const walk = (n, m) => {
     if (!n) return
-    map.set(n.path, n.total)
-    if (n.children) for (const c of n.children) walk(c)
+    m.set(n.path, n.total)
+    if (n.children) for (const c of n.children) walk(c, m)
   }
-  walk(a.root); walk(b.root)
+  const mapA = new Map(), mapB = new Map()
+  walk(a.root, mapA)
+  walk(b.root, mapB)
   const entries = []
-  const keys = new Set([...map.keys()])
-  const mapB = new Map()
-  const walkB = (n) => {
-    if (!n) return
-    mapB.set(n.path, n.total)
-    if (n.children) for (const c of n.children) walkB(c)
-  }
-  walkB(b.root)
-  for (const p of keys) {
-    const before = map.get(p) ?? 0
+  for (const p of new Set([...mapA.keys(), ...mapB.keys()])) {
+    const before = mapA.get(p) ?? 0
     const after = mapB.get(p) ?? 0
     const delta = after - before
     if (delta === 0) continue
@@ -63,14 +106,18 @@ function compareSnapshots(a, b) {
     if (before === 0) kind = 'added'
     else if (after === 0) kind = 'removed'
     else if (delta < 0) kind = 'shrunk'
-    entries.push({ path: p, name: p.split('\\').pop() || p, kind, delta, before, after })
+    const name = p.split('\\').pop() || p
+    entries.push({ path: p, name, kind, delta, before, after })
   }
-  // Total-level change: the scan tree may be pruned, but meta.totalBytes still reflects the real usage change
+  // Total-level change: append only when meta.totalBytes differs from the root node total.
   const mb = a.meta?.totalBytes || 0, ma = b.meta?.totalBytes || 0
   const totalDelta = ma - mb
-  if (totalDelta !== 0 && !entries.some((e) => e.path === (a.meta?.drive || '') && e.name === 'Total usage')) {
+  const rootTotalA = a.root?.total ?? 0
+  const rootTotalB = b.root?.total ?? 0
+  if (totalDelta !== 0 && (mb !== rootTotalA || ma !== rootTotalB) &&
+      !entries.some((e) => e.path === '__total_usage__')) {
     entries.push({
-      path: a.meta?.drive || 'Total usage', name: 'Total usage',
+      path: '__total_usage__', name: 'Total usage',
       kind: totalDelta > 0 ? 'grown' : 'shrunk',
       delta: totalDelta, before: mb, after: ma,
     })
@@ -80,27 +127,35 @@ function compareSnapshots(a, b) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`)
-  if (req.method === 'OPTIONS') return json(res, 200, {})
+  const origin = req.headers.origin
+  if (origin && !isLocalOrigin(origin)) return json(req, res, 403, { error: 'Forbidden origin' })
+  if (req.method === 'OPTIONS') return json(req, res, 200, {})
 
   try {
     if (url.pathname === '/api/health') {
-      return json(res, 200, { ok: true, version: '0.1.0', engine: 'node-walk' })
+      return json(req, res, 200, { ok: true, version: VERSION, engine: 'node-walk', token: LOCAL_TOKEN })
+    }
+    if (url.pathname !== '/api/health' && req.headers['x-diskscope-token'] !== LOCAL_TOKEN) {
+      return json(req, res, 401, { error: 'Missing or invalid local token' })
     }
 
     if (url.pathname === '/api/drives') {
-      return json(res, 200, { drives: listDrives() })
+      return json(req, res, 200, { drives: listDrives() })
     }
 
     if (url.pathname === '/api/scan' && req.method === 'POST') {
-      const body = await readBody(req)
+      const body = await readBody(req, res)
+      if (!body) return
+      if (body.__parseError) return json(req, res, 400, { error: body.__parseError })
       const drive = body.drive
-      if (!drive) return json(res, 400, { error: 'Missing drive parameter' })
+      if (!driveRoot(drive)) return json(req, res, 400, { error: 'Invalid drive parameter' })
+      addAllowedRoot(drive)
       const result = scanDrive(drive, {
         maxDepth: body.maxDepth,
         maxFiles: body.maxFiles,
         maxChildren: body.maxChildren,
       })
-      return json(res, 200, result)
+      return json(req, res, 200, result)
     }
 
     if (url.pathname === '/api/snapshots' && req.method === 'GET') {
@@ -112,13 +167,15 @@ const server = http.createServer(async (req, res) => {
           return { id: data.id || f.replace(/\.json$/, ''), name: data.name, createdAt: data.createdAt, drive: data.result?.meta?.drive, result: data.result }
         } catch (_) { return null }
       }).filter(Boolean).sort((a, b) => b.createdAt - a.createdAt)
-      return json(res, 200, { snapshots: items })
+      return json(req, res, 200, { snapshots: items })
     }
 
     if (url.pathname === '/api/snapshots' && req.method === 'POST') {
       ensureSnapshotDir()
-      const body = await readBody(req)
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const body = await readBody(req, res)
+      if (!body) return
+      if (body.__parseError) return json(req, res, 400, { error: body.__parseError })
+      const id = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
       const payload = {
         id,
         name: body.name || `Snapshot ${new Date().toLocaleString("zh-CN")}`,
@@ -126,52 +183,58 @@ const server = http.createServer(async (req, res) => {
         result: body.result,
       }
       fs.writeFileSync(path.join(SNAPSHOT_DIR, `${id}.json`), JSON.stringify(payload))
-      return json(res, 200, { ok: true, id })
+      return json(req, res, 200, { ok: true, id })
     }
 
     if (url.pathname === '/api/snapshots/load' && req.method === 'POST') {
-      const body = await readBody(req)
+      const body = await readBody(req, res)
+      if (!body) return
       const file = path.join(SNAPSHOT_DIR, `${String(body.id || '').replace(/[^\w-]/g, '')}.json`)
-      if (!fs.existsSync(file)) return json(res, 404, { error: 'Snapshot not found' })
-      return json(res, 200, JSON.parse(fs.readFileSync(file, 'utf8')))
+      if (!fs.existsSync(file)) return json(req, res, 404, { error: 'Snapshot not found' })
+      return json(req, res, 200, JSON.parse(fs.readFileSync(file, 'utf8')))
     }
 
     if (url.pathname === '/api/snapshots/delete' && req.method === 'POST') {
-      const body = await readBody(req)
+      const body = await readBody(req, res)
+      if (!body) return
       const id = String(body.id || '').replace(/[^\w-]/g, '')
-      if (!id) return json(res, 400, { error: 'Invalid snapshot ID' })
+      if (!id) return json(req, res, 400, { error: 'Invalid snapshot ID' })
       const file = path.join(SNAPSHOT_DIR, `${id}.json`)
-      if (!fs.existsSync(file)) return json(res, 200, { ok: true, deleted: false })
+      if (!fs.existsSync(file)) return json(req, res, 200, { ok: true, deleted: false })
       fs.unlinkSync(file)
-      return json(res, 200, { ok: true, deleted: true })
+      return json(req, res, 200, { ok: true, deleted: true })
     }
 
     if (url.pathname === '/api/diff' && req.method === 'POST') {
       ensureSnapshotDir()
-      const body = await readBody(req)
+      const body = await readBody(req, res)
+      if (!body) return
       const load = (id) => {
         const file = path.join(SNAPSHOT_DIR, `${String(id || '').replace(/[^\w-]/g, '')}.json`)
         return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).result : null
       }
       const a = load(body.a)
       const b = body.result || load(body.b)
-      if (!a || !b) return json(res, 404, { error: 'Snapshot or current result not found' })
-      return json(res, 200, { entries: compareSnapshots(a, b) })
+      if (!a || !b) return json(req, res, 404, { error: 'Snapshot or current result not found' })
+      return json(req, res, 200, { entries: compareSnapshots(a, b) })
     }
 
-    // Delete action: prototype demo only, does not delete real files
+    // Browser mode does not delete real files.
     if (url.pathname === '/api/cleanup' && req.method === 'POST') {
-      const body = await readBody(req)
-      return json(res, 200, {
+      const body = await readBody(req, res)
+      if (!body) return
+      return json(req, res, 200, {
         ok: true,
         demo: true,
-        message: `Prototype demo: generated cleanup list with ${(body.paths || []).length} items, estimated ${body.bytes || 0} bytes to free (no real deletion performed)`,
+        message: `Cleanup list generated with ${(body.paths || []).length} items, estimated ${body.bytes || 0} bytes (no real deletion performed)`,
       })
     }
 
-    // Exact content-hash dedupe (SHA-256, streaming file reads)
+    // Exact content-hash dedupe (SHA-256, streaming file reads) restricted to scanned drives.
     if (url.pathname === '/api/hash-duplicates' && req.method === 'POST') {
-      const body = await readBody(req)
+      const body = await readBody(req, res)
+      if (!body) return
+      if (body.__parseError) return json(req, res, 400, { error: body.__parseError })
       const candidates = body.candidates || []
       const byHash = new Map()
       let hashed = 0, failed = 0
@@ -179,18 +242,20 @@ const server = http.createServer(async (req, res) => {
       for (const g of candidates) {
         const inner = new Map()
         for (const p of g.files || []) {
+          if (!isAuthorizedPath(p)) { failed++; continue }
+          let fd
           try {
             const h = crypto.createHash('sha256')
-            const fd = fs.openSync(p, 'r')
+            fd = fs.openSync(p, 'r')
             const buf = Buffer.alloc(1024 * 1024)
             let n
             while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) h.update(buf.subarray(0, n))
-            fs.closeSync(fd)
             const hex = h.digest('hex')
             hashed++
             if (!inner.has(hex)) inner.set(hex, [])
             inner.get(hex).push(p)
           } catch (_) { failed++ }
+          finally { if (fd !== undefined) { try { fs.closeSync(fd) } catch (_) {} } }
         }
         for (const [hex, files] of inner) {
           if (files.length >= 2) {
@@ -200,18 +265,19 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const groups = [...byHash.values()].sort((a, b) =>
-        (b.size * (b.files.length - 1)) - (a.size * (a.files.length - 1)))
-      return json(res, 200, { groups, hashed, failed })
+        (b.size * Math.max(0, b.files.length - 1)) - (a.size * Math.max(0, a.files.length - 1)))
+      return json(req, res, 200, { groups, hashed, failed })
     }
 
-    return json(res, 404, { error: 'not found' })
+    return json(req, res, 404, { error: 'not found' })
   } catch (e) {
-    return json(res, 500, { error: e.message || String(e) })
+    return json(req, res, 500, { error: e.message || String(e) })
   }
 })
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`DiskScope scan server listening on http://127.0.0.1:${PORT}`)
+  console.log(`Local API token: ${LOCAL_TOKEN}`)
 })
 
 module.exports = { server }

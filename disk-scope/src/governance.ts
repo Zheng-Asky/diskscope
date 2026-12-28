@@ -7,7 +7,7 @@ import type { MessageKey } from './i18n'
 
 // Temp / cache file rule set
 const TEMP_EXTS = new Set(['tmp', 'temp', 'log', 'cache', 'bak', 'old', 'swp', 'swo', 'dmp', 'etl', 'gid', 'part', 'crdownload'])
-const TEMP_NAMES = [/^~ \$/, /^~\$/, /^thumbs\.db$/i, /^desktop\.ini$/i, /^\.DS_Store$/i, /^npm-debug\.log$/i]
+const TEMP_NAMES = [/^~\$/, /^thumbs\.db$/i, /^desktop\.ini$/i, /^\.DS_Store$/i, /^npm-debug\.log$/i]
 const TEMP_PATH_PARTS = ['\\temp\\', '\\tmp\\', '\\cache\\', '\\appdata\\local\\temp\\', '\\recycle.bin\\', '\\.cache\\', '\\node_modules\\.cache\\']
 
 export interface TempFile {

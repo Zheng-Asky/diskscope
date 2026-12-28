@@ -25,7 +25,7 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 | **Scan speed** | Direct NTFS `$MFT` parsing (`FSCTL_GET_NTFS_VOLUME_DATA`, batched MFT records, USA fixup) — ~seconds for 410k files as admin; automatic graceful fallback to recursive traversal under standard privileges |
 | **UAC experience** | Launching **never prompts UAC**; clicking *Scan* silently checks privileges and requests elevation once only when needed, then resumes scanning automatically |
 | **Three visualizations** | Squarified Treemap (nested hierarchy), Block view, multi-color Sunburst; in-place hover highlight, no distracting native tooltips |
-| **Search** | Homegrown Everything-style query engine: `space=AND`, `\|=OR`, `!=NOT`, `< >` grouping, `*.png`, `path:`, `size:>10mb`, `size:10mb`, `dm:7days`, `ext:`, `parent:`, `infolder:`, `regex:`, `!.` and more; prebuilt index + exact match count (~17ms over 50k entries) |
+| **Search** | Homegrown Everything-style query engine: `space=AND`, `\|=OR`, `!=NOT`, `< >` grouping, `*.png`, `path:`, `size:>10mb`, `size:10mb..`, `size:..1mb`, `dm:2days..7days`, `depth:`, `childcount:`, `ext:!png`, `parent:`, `infolder:`, `regex:`, `!.` and more; compiled predicates + prebuilt index + exact match count (~9ms over 50k entries) |
 | **Connected UX** | Top bar, search panel, bottom list, all three views and detail inspector share one criteria/index; click a hit to locate, double-click a file to open with the system default app |
 | **Safe cleanup** | Right-click → cleanup list → risk grading → confirmation → `SHFileOperationW + FOF_ALLOWUNDO` (Recycle Bin); hard protection for system paths, automatic rescan afterward |
 | **Governance & dedupe** | Duplicate files via exact **SHA-256 content hashing**, large-file list, temp-file discovery, batch selection of files to keep |
@@ -58,7 +58,7 @@ npm run tauri:dev
 # 4. Production build (outputs src-tauri/target/release/diskscope.exe)
 npm run tauri:build
 
-# 5. Search engine regression tests (59 assertions)
+# 5. Search engine regression tests (84 assertions)
 npm run test:search
 ```
 
@@ -82,9 +82,12 @@ d:                      drive scope (d:|e:)
 file: / folder:         files only / folders only
 size:>10mb              larger than 10 MiB
 size:10mb               exactly 10 MiB
-size:1mb..10mb          size range
-ext:png;jpg             multiple extensions
+size:1mb..10mb          size range (open bounds: size:10mb.. / size:..1mb)
+count:20                limit the number of results (AND chains only)
+ext:png;jpg / ext:!png  include / exclude extensions
 dm:7days / dm:today     modified in last 7 days / today
+dm:2days..7days         modified between 2 and 7 days ago
+depth:2 / childcount:>10  tree depth / direct child count
 parent:c:\windows       direct parent folder
 infolder:c:\windows     folder and all descendants
 case: / wfn: / nowfn: / ww: / regex:   modifiers

@@ -59,7 +59,8 @@ pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> HashResult {
     let mut groups: Vec<DuplicateGroup> = by_hash.into_iter()
         .map(|(hash, (size, files))| DuplicateGroup { hash, size, files })
         .collect();
-    groups.sort_by(|a, b| (b.size * (b.files.len() as u64 - 1)).cmp(&(a.size * (a.files.len() as u64 - 1))));
+    groups.sort_by(|a, b| b.size.saturating_mul(b.files.len() as u64 - 1)
+        .cmp(&a.size.saturating_mul(a.files.len() as u64 - 1)));
 
     HashResult { groups, hashed, failed }
 }

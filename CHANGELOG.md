@@ -20,7 +20,7 @@ First open-source release.
 - **Safe cleanup**: cleanup list, risk grading, confirmation, Recycle Bin deletion (`SHFileOperationW + FOF_ALLOWUNDO`), path whitelist & system-directory protection, rescan after cleanup.
 - **Governance center**: SHA-256 content-hash duplicate detection, large files, temp files, batch selection.
 - **Reports & history**: HTML / CSV export, print-to-PDF, snapshot library, snapshot diff (current vs snapshot & snapshot vs snapshot), trend charts, daily/weekly/monthly scheduled scans, smart folders.
-- **Regression tests**: `tests/search.test.mjs` with 59 assertions covering Everything syntax, path semantics, form filters, syntax errors, and performance (~17ms over 50k entries).
+- **Regression tests**: `tests/search.test.mjs` with 84 assertions covering Everything syntax, path semantics, form filters, syntax errors, and performance (~9ms over 50k entries).
 - **Documentation & license**: README, contributing guide, code of conduct, MIT license.
 
 [0.0.1]: https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1
