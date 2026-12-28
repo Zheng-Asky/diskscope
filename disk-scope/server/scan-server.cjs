@@ -8,6 +8,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 const { listDrives, scanDrive } = require('./scan-engine.cjs')
+const policy = require('../shared/policy.json')
 
 const PORT = Number(process.env.DISKSCOPE_PORT || 5188)
 const SNAPSHOT_DIR = path.join(__dirname, 'snapshots')
@@ -16,17 +17,10 @@ const MAX_BODY_BYTES = 256 * 1024 * 1024
 const TOKEN_FILE = path.join(__dirname, '..', 'node_modules', '.cache', 'diskscope-local-token')
 const allowedRoots = new Set()
 
-// Protected system locations, aligned with src-tauri/src/cleanup.rs.
-const PROTECTED_DIRS = new Set([
-  'windows', 'program files', 'program files (x86)', 'programdata', 'users',
-  'system volume information', '$recycle.bin', 'recovery', 'boot',
-  '$winreagent', 'windows.old', 'documents and settings', 'msocache',
-  'perflogs', '$sysreset',
-])
-const PROTECTED_ROOT_FILES = new Set([
-  'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp',
-  'bootmgr', 'bootmgr.efi', 'bootsect.bak', '$boot',
-])
+// Protected system locations, loaded from the same policy.json as src-tauri/src/cleanup.rs.
+const PROTECTED_TREES = new Set(policy.protectedTrees)
+const PROTECTED_SELF_DIRS = new Set(policy.protectedSelfDirs)
+const PROTECTED_FILE_NAMES = new Set(policy.protectedFileNames)
 
 function loadOrCreateToken() {
   if (process.env.DISKSCOPE_TOKEN) return process.env.DISKSCOPE_TOKEN
@@ -110,6 +104,23 @@ function addAllowedRoot(drive) {
   if (root) allowedRoots.add(root)
 }
 
+// Reject junctions / symlinks on any path component, matching src-tauri/src/cleanup.rs.
+function hasReparseComponent(p) {
+  const s = String(p).replace(/\//g, '\\')
+  const trimmed = s.replace(/\\+$/, '')
+  if (trimmed.length < 3) return false
+  for (let i = 3; i <= trimmed.length;) {
+    const next = trimmed.indexOf('\\', i)
+    const prefix = next < 0 ? trimmed : trimmed.slice(0, next)
+    try {
+      if (fs.lstatSync(prefix).isSymbolicLink()) return true
+    } catch (_) { /* missing component: lexically normalized path still checked */ }
+    if (next < 0) break
+    i = next + 1
+  }
+  return false
+}
+
 function isAuthorizedPath(p) {
   if (typeof p !== 'string' || !p) return false
   const normalized = path.win32.resolve(p).toLowerCase()
@@ -119,34 +130,43 @@ function isAuthorizedPath(p) {
     if (normalized === root.slice(0, -1) || normalized.startsWith(root)) { inRoot = true; break }
   }
   if (!inRoot) return false
-  const rest = normalized.slice(3)
-  const first = rest.split('\\')[0]
-  if (PROTECTED_DIRS.has(first)) return false
-  if (!rest.includes('\\') && PROTECTED_ROOT_FILES.has(rest)) return false
+  const parts = normalized.slice(3).split('\\').filter(Boolean)
+  const first = parts[0]
+  if (first && PROTECTED_TREES.has(first)) return false
+  if (first && PROTECTED_SELF_DIRS.has(first) && parts.length <= 2) return false
+  const last = parts[parts.length - 1]
+  if (last && PROTECTED_FILE_NAMES.has(last)) return false
+  if (hasReparseComponent(normalized)) return false
   return true
 }
 
 function compareSnapshots(a, b) {
+  const da = a.meta?.drive, db = b.meta?.drive
+  if (da && db && da.toLowerCase() !== db.toLowerCase()) {
+    throw new Error(`Cannot compare snapshots from different drives (${da} vs ${db})`)
+  }
   const walk = (n, m) => {
-    if (!n) return
-    m.set(n.path, n.total)
+    if (!n || typeof n.path !== 'string') return
+    m.set(n.path.toLowerCase(), { path: n.path, total: n.total ?? 0 })
     if (n.children) for (const c of n.children) walk(c, m)
   }
   const mapA = new Map(), mapB = new Map()
   walk(a.root, mapA)
   walk(b.root, mapB)
   const entries = []
-  for (const p of new Set([...mapA.keys(), ...mapB.keys()])) {
-    const before = mapA.get(p) ?? 0
-    const after = mapB.get(p) ?? 0
+  for (const key of new Set([...mapA.keys(), ...mapB.keys()])) {
+    if (key === '__total_usage__') continue
+    const before = mapA.get(key)?.total ?? 0
+    const after = mapB.get(key)?.total ?? 0
     const delta = after - before
     if (delta === 0) continue
     let kind = 'grown'
     if (before === 0) kind = 'added'
     else if (after === 0) kind = 'removed'
     else if (delta < 0) kind = 'shrunk'
-    const name = p.split('\\').pop() || p
-    entries.push({ path: p, name, kind, delta, before, after })
+    const displayPath = mapB.get(key)?.path || mapA.get(key)?.path || key
+    const name = displayPath.split('\\').pop() || displayPath
+    entries.push({ path: displayPath, name, kind, delta, before, after })
   }
   // Total-level change: append only when meta.totalBytes differs from the root node total.
   const mb = a.meta?.totalBytes || 0, ma = b.meta?.totalBytes || 0

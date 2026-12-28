@@ -28,9 +28,16 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
   const { t } = useI18n()
   const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const items = useMemo(() => {
-    let list = [...(root.children || [])]
-    if (filterCategory) list = list.filter((n) => n.category === filterCategory)
-    return list.sort((a, b) => b.total - a.total).slice(0, 200)
+    // Highlight matching categories first and dim the rest, matching the Treemap/Sunburst semantics.
+    const list = [...(root.children || [])]
+    return list.sort((a, b) => {
+      if (filterCategory) {
+        const am = a.type !== 'dir' && a.category === filterCategory ? 1 : 0
+        const bm = b.type !== 'dir' && b.category === filterCategory ? 1 : 0
+        if (am !== bm) return bm - am
+      }
+      return b.total - a.total
+    }).slice(0, 200)
   }, [root, filterCategory])
 
   const total = root.total || 1
@@ -43,11 +50,12 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
           const idx = CATEGORY_COLOR_INDEX[n.category]
           const pct = (n.total / total) * 100
           const isActive = selectedId === n.id
+          const dim = filterCategory && !isDir && n.category !== filterCategory
           const hue = isDir ? hueOf(n.name, i) : null
           return (
             <button
               key={n.id}
-              className={`block-card ${isActive ? 'active' : ''}`}
+              className={`block-card ${isActive ? 'active' : ''}${dim ? ' dim' : ''}`}
               onClick={() => onSelect(n)}
               onDoubleClick={() => onDrill(n)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}

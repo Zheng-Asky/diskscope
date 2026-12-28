@@ -1,0 +1,57 @@
+{
+  "protectedTrees": [
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "system volume information",
+    "$recycle.bin",
+    "recovery",
+    "boot",
+    "$winreagent",
+    "windows.old",
+    "documents and settings",
+    "msocache",
+    "perflogs",
+    "$sysreset"
+  ],
+  "protectedSelfDirs": [
+    "users"
+  ],
+  "protectedFileNames": [
+    "pagefile.sys",
+    "hiberfil.sys",
+    "swapfile.sys",
+    "dumpstack.log.tmp",
+    "bootmgr",
+    "bootmgr.efi",
+    "bootsect.bak",
+    "$boot",
+    "ntuser.dat",
+    "ntuser.dat.log1",
+    "ntuser.dat.log2",
+    "usrclass.dat",
+    "usrclass.dat.log1",
+    "usrclass.dat.log2"
+  ],
+  "exclude": [
+    "$recycle.bin",
+    "system volume information",
+    "node_modules",
+    ".git",
+    ".svn",
+    "__pycache__",
+    ".cache",
+    "thumbs.db",
+    "desktop.ini"
+  ],
+  "categoryExtensions": {
+    "video": ["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v"],
+    "image": ["jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "tif", "tiff", "heic", "raw"],
+    "audio": ["mp3", "wav", "flac", "aac", "ogg", "m4a", "wma"],
+    "document": ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "csv", "epub", "odt"],
+    "archive": ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "dmg", "cab"],
+    "system": ["exe", "dll", "sys", "msi", "bin", "dat", "tmp", "log", "ini", "cfg", "reg", "db", "sqlite"],
+    "code": ["js", "jsx", "ts", "tsx", "py", "java", "c", "cpp", "h", "hpp", "cs", "go", "rs", "php", "rb", "sh", "bat", "ps1", "json", "yaml", "yml", "toml", "xml", "html", "css", "scss", "vue", "svelte", "sql", "gradle", "mk"]
+  }
+}

@@ -6,22 +6,16 @@
 // as long as the output preserves the ScanResult structure (see src/types.ts), the UI layer needs no changes.
 const fs = require('node:fs')
 const path = require('node:path')
+const policy = require('../shared/policy.json')
 
-const EXCLUDE = new Set([
-  '$recycle.bin', 'system volume information', 'node_modules', '.git',
-  '.svn', '__pycache__', '.cache', 'thumbs.db', 'desktop.ini',
-])
+const EXCLUDE = new Set(policy.exclude.map((x) => x.toLowerCase()))
+const EXT_TO_CATEGORY = new Map()
+for (const [category, exts] of Object.entries(policy.categoryExtensions)) {
+  for (const ext of exts) EXT_TO_CATEGORY.set(ext.toLowerCase(), category)
+}
 
 function categorize(ext) {
-  const e = String(ext || '').toLowerCase().replace(/^\./, '')
-  if (['mp4','mkv','avi','mov','wmv','flv','webm','m4v','ts'].includes(e)) return 'video'
-  if (['jpg','jpeg','png','gif','bmp','webp','svg','tif','tiff','heic','raw'].includes(e)) return 'image'
-  if (['mp3','wav','flac','aac','ogg','m4a','wma'].includes(e)) return 'audio'
-  if (['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','md','rtf','csv','epub','odt'].includes(e)) return 'document'
-  if (['zip','rar','7z','tar','gz','bz2','xz','iso','dmg','cab'].includes(e)) return 'archive'
-  if (['exe','dll','sys','msi','bin','dat','tmp','log','ini','cfg','reg','db','sqlite'].includes(e)) return 'system'
-  if (['js','jsx','ts','tsx','py','java','c','cpp','h','hpp','cs','go','rs','php','rb','sh','bat','ps1','json','yaml','yml','toml','xml','html','css','scss','vue','svelte','sql','gradle','mk'].includes(e)) return 'code'
-  return 'other'
+  return EXT_TO_CATEGORY.get(String(ext || '').toLowerCase().replace(/^\./, '')) || 'other'
 }
 
 function listDrives() {
@@ -192,8 +186,8 @@ function prune(node, maxChildren) {
     kept.push({
       id: `${node.path}::__others__`,
       name: `Other ${rest.length} items`,
-      path: node.path,
-      type: 'dir',
+      path: `${node.path}::__others__`,
+      type: 'virtual',
       size: 0,
       total: rest.reduce((s, c) => s + c.total, 0),
       fileCount: rest.reduce((s, c) => s + c.fileCount, 0),

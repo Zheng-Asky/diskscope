@@ -156,6 +156,7 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 }
 .block-card:hover { background: var(--panel-2); border-color: #3d4a58; transform: translateY(-1px); }
 .block-card.active { border-color: var(--accent); background: var(--accent-dim); }
+.block-card.dim, .tree-row.dim { opacity: .28; }
 .block-bar { position: absolute; left: 0; top: 0; bottom: 0; opacity: .18; pointer-events: none; }
 .block-name { font-size: 13px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
 .block-size { font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; z-index: 1; }

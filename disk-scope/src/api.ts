@@ -4,6 +4,7 @@
 import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, HashResult, ScheduleConfig } from './types'
 import { t } from './i18n'
 import { generateHtmlReport, generateCsvReport } from './report'
+import policy from '../shared/policy.json'
 
 // Dual mode: Tauri desktop uses IPC invoke; browser dev mode uses HTTP
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -29,6 +30,26 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const data = await res.json()
   if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`)
   return data as T
+}
+
+function checkRiskLocal(path: string): 'safe' | 'protected' {
+  const s = path.trim().replace(/\//g, '\\')
+  if (!/^[A-Za-z]:\\/.test(s)) return 'protected'
+  const stack: string[] = [s.slice(0, 2)]
+  for (const part of s.slice(3).split('\\')) {
+    if (part === '' || part === '.') continue
+    if (part === '..') { if (stack.length > 1) stack.pop(); continue }
+    stack.push(part)
+  }
+  const lower = stack.join('\\').toLowerCase()
+  if (!/^[a-z]:\\/.test(lower) || lower.length <= 3) return 'protected'
+  const parts = lower.slice(3).split('\\').filter(Boolean)
+  const first = parts[0]
+  if (first && (policy.protectedTrees as string[]).includes(first)) return 'protected'
+  if (first && (policy.protectedSelfDirs as string[]).includes(first) && parts.length <= 2) return 'protected'
+  const last = parts[parts.length - 1]
+  if (last && (policy.protectedFileNames as string[]).includes(last)) return 'protected'
+  return 'safe'
 }
 
 export const api = {
@@ -100,32 +121,16 @@ export const api = {
     throw new Error(t('err.browserOpen'))
   },
 
-  checkRisk: async (path: string): Promise<'safe' | 'protected'> => {
+  checkRisk: async (path: string): Promise<'safe' | 'protected'> =>
+    (await api.checkRiskBatch([path]))[0] || 'protected',
+
+  checkRiskBatch: async (paths: string[]): Promise<('safe' | 'protected')[]> => {
     if (isTauri()) {
-      const r = await invoke<string>('check_risk', { path })
-      return r === 'protected' ? 'protected' : 'safe'
+      const r = await invoke<string[]>('check_risk_batch', { paths })
+      return r.map((v) => v === 'protected' ? 'protected' : 'safe')
     }
     // Mirror the Rust safety rules in browser mode, including lexical `..` resolution.
-    const s = path.trim().replace(/\//g, '\\')
-    if (!/^[A-Za-z]:\\/.test(s)) return 'protected'
-    const stack: string[] = [s.slice(0, 2)]
-    for (const part of s.slice(3).split('\\')) {
-      if (part === '' || part === '.') continue
-      if (part === '..') { if (stack.length > 1) stack.pop(); continue }
-      stack.push(part)
-    }
-    const lower = (stack.join('\\') + (s.endsWith('\\') ? '\\' : '')).toLowerCase()
-    if (!/^[a-z]:\\/.test(lower)) return 'protected'
-    const rest = lower.slice(3)
-    const dirs = ['windows', 'program files', 'program files (x86)', 'programdata', 'users',
-      'system volume information', '$recycle.bin', 'recovery', 'boot', '$winreagent',
-      'windows.old', 'documents and settings', 'msocache', 'perflogs', '$sysreset']
-    const rootFiles = ['pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp',
-      'bootmgr', 'bootmgr.efi', 'bootsect.bak', '$boot']
-    const first = rest.split('\\')[0]
-    if (dirs.includes(first)) return 'protected'
-    if (!rest.includes('\\') && rootFiles.includes(rest)) return 'protected'
-    return 'safe'
+    return paths.map(checkRiskLocal)
   },
 
   isAdmin: async (): Promise<boolean> => {
@@ -159,6 +164,14 @@ export const api = {
   configureSchedule: async (config: ScheduleConfig): Promise<boolean> => {
     if (isTauri()) return invoke<boolean>('configure_schedule', { config })
     return config.enabled // Browser mode simulates scheduling on the frontend only
+  },
+
+  scheduleConfig: async (): Promise<ScheduleConfig | null> => {
+    if (isTauri()) return invoke<ScheduleConfig | null>('get_schedule_config')
+    try {
+      const raw = localStorage.getItem('diskscope.schedule')
+      return raw ? JSON.parse(raw) as ScheduleConfig : null
+    } catch { return null }
   },
 
   scheduleStatus: async (): Promise<boolean> => {

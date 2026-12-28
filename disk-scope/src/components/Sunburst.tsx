@@ -22,11 +22,14 @@ function polar(cx: number, cy: number, r: number, angle: number) {
 }
 
 function arcPath(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number) {
+  // A 2π sweep makes start and end coincide, so SVG draws nothing. Cap just below a full circle.
+  const sweep = Math.min(Math.max(a1 - a0, 0), Math.PI * 2 - 1e-4)
+  const end = a0 + sweep
   const p0 = polar(cx, cy, r1, a0)
-  const p1 = polar(cx, cy, r1, a1)
-  const p2 = polar(cx, cy, r0, a1)
+  const p1 = polar(cx, cy, r1, end)
+  const p2 = polar(cx, cy, r0, end)
   const p3 = polar(cx, cy, r0, a0)
-  const large = a1 - a0 > Math.PI ? 1 : 0
+  const large = sweep > Math.PI ? 1 : 0
   return `M ${p0.x} ${p0.y} A ${r1} ${r1} 0 ${large} 1 ${p1.x} ${p1.y} L ${p2.x} ${p2.y} A ${r0} ${r0} 0 ${large} 0 ${p3.x} ${p3.y} Z`
 }
 

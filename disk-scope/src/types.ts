@@ -2,6 +2,7 @@
 // Licensed under the MIT License (see LICENSE).
 
 import { getLocale } from './i18n'
+import policy from '../shared/policy.json'
 
 // DiskScope shared data model — the contract between frontend and scan engines
 // Swapping the Rust engine requires no UI changes as long as this structure stays unchanged
@@ -121,16 +122,13 @@ export function formatDate(ts: number): string {
   })
 }
 
+const EXT_TO_CATEGORY: Record<string, FileCategory> = {}
+for (const [category, exts] of Object.entries(policy.categoryExtensions)) {
+  for (const ext of exts) EXT_TO_CATEGORY[ext.toLowerCase()] = category as FileCategory
+}
+
 export function categorize(ext: string): FileCategory {
-  const e = ext.toLowerCase().replace(/^\./, '')
-  if (['mp4','mkv','avi','mov','wmv','flv','webm','m4v','ts'].includes(e)) return 'video'
-  if (['jpg','jpeg','png','gif','bmp','webp','svg','tif','tiff','heic','raw'].includes(e)) return 'image'
-  if (['mp3','wav','flac','aac','ogg','m4a','wma'].includes(e)) return 'audio'
-  if (['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','md','rtf','csv','epub','odt'].includes(e)) return 'document'
-  if (['zip','rar','7z','tar','gz','bz2','xz','iso','dmg','cab'].includes(e)) return 'archive'
-  if (['exe','dll','sys','msi','bin','dat','tmp','log','ini','cfg','reg','db','sqlite'].includes(e)) return 'system'
-  if (['js','jsx','ts','tsx','py','java','c','cpp','h','hpp','cs','go','rs','php','rb','sh','bat','ps1','json','yaml','yml','toml','xml','html','css','scss','vue','svelte','sql','gradle','mk'].includes(e)) return 'code'
-  return 'other'
+  return EXT_TO_CATEGORY[ext.toLowerCase().replace(/^\./, '')] || 'other'
 }
 
 export interface ScheduleConfig {

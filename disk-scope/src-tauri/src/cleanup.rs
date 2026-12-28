@@ -23,20 +23,6 @@ use windows::Win32::UI::Shell::{
 
 const DRIVE_FIXED: u32 = 3;
 
-/// Protected first-level directory names on every local drive.
-const PROTECTED_DIRS: &[&str] = &[
-    "windows", "program files", "program files (x86)", "programdata", "users",
-    "system volume information", "$recycle.bin", "recovery", "boot",
-    "$winreagent", "windows.old", "documents and settings", "msocache",
-    "perflogs", "$sysreset",
-];
-
-/// Protected root-level system files on every local drive.
-const PROTECTED_ROOT_FILES: &[&str] = &[
-    "pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log.tmp",
-    "bootmgr", "bootmgr.efi", "bootsect.bak", "$boot",
-];
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -64,6 +50,9 @@ pub(crate) fn normalize_path(path: &str) -> Result<PathBuf, String> {
 }
 
 /// Check protected system directories/files on a normalized lower-case Windows path.
+/// Whole-subtree protection applies to OS/system directories; user-profile roots are
+/// protected only at the directory level so legitimate files under C:\Users\<name>\...
+/// (Temp, Downloads, AppData caches) can be cleaned.
 fn check_protected(lower: &str) -> Result<(), String> {
     let without_root = lower.trim_end_matches('\\');
 
@@ -78,13 +67,25 @@ fn check_protected(lower: &str) -> Result<(), String> {
         return Err("Rejected: not a normalized local drive path".into());
     }
 
+    let p = crate::policy::policy();
     let rest = &lower[3..];
-    let first = rest.split('\\').next().unwrap_or("");
-    if PROTECTED_DIRS.contains(&first) {
-        return Err(format!("Rejected: protected system directory {}", first));
+    let parts: Vec<&str> = rest.split('\\').filter(|s| !s.is_empty()).collect();
+    if let Some(first) = parts.first() {
+        if p.protected_trees.iter().any(|d| d == first) {
+            return Err(format!("Rejected: protected system directory {}", first));
+        }
+        if p.protected_self_dirs.iter().any(|d| d == first) {
+            // Protect the container itself and each immediate profile root (e.g. C:\Users\Alice),
+            // but allow cleaning files and subdirectories inside a profile.
+            if parts.len() <= 2 {
+                return Err(format!("Rejected: protected directory {}", parts.join("\\")));
+            }
+        }
     }
-    if !rest.contains('\\') && PROTECTED_ROOT_FILES.contains(&rest) {
-        return Err(format!("Rejected: protected system file {}", rest));
+    if let Some(last) = parts.last() {
+        if p.protected_file_names.iter().any(|f| f == last) {
+            return Err(format!("Rejected: protected system file {}", last));
+        }
     }
     Ok(())
 }

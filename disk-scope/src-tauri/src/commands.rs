@@ -6,6 +6,7 @@ use crate::models::*;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
@@ -46,27 +47,32 @@ fn now_ms() -> u64 {
 }
 
 /// Persist snapshots under %APPDATA%\DiskScope\snapshots (not %TEMP%, which gets cleaned).
-/// Copies legacy snapshots from %TEMP%\diskscope-snapshots once so existing libraries survive.
-pub(crate) fn snapshot_dir() -> PathBuf {
+/// Migrates legacy %TEMP%\diskscope-snapshots exactly once and removes copied originals so
+/// deleted snapshots never reappear.
+pub(crate) fn snapshot_dir() -> Result<PathBuf, String> {
+    static LEGACY_MIGRATED: AtomicBool = AtomicBool::new(false);
     let dir = std::env::var("APPDATA")
         .map(|p| PathBuf::from(p).join("DiskScope").join("snapshots"))
         .unwrap_or_else(|_| std::env::temp_dir().join("diskscope-snapshots"));
-    let _ = fs::create_dir_all(&dir);
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Cannot create snapshot directory {}: {}", dir.display(), e))?;
     let legacy = std::env::temp_dir().join("diskscope-snapshots");
-    if legacy != dir {
+    if legacy != dir && !LEGACY_MIGRATED.swap(true, Ordering::SeqCst) {
         if let Ok(entries) = fs::read_dir(&legacy) {
             for e in entries.flatten() {
                 let p = e.path();
                 if p.extension().map(|x| x == "json").unwrap_or(false) {
                     if let Some(name) = p.file_name() {
                         let target = dir.join(name);
-                        if !target.exists() { let _ = fs::copy(&p, &target); }
+                        if !target.exists() && fs::copy(&p, &target).is_ok() {
+                            let _ = fs::remove_file(&p);
+                        }
                     }
                 }
             }
         }
     }
-    dir
+    Ok(dir)
 }
 
 #[tauri::command]
@@ -162,8 +168,8 @@ pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usi
 }
 
 #[tauri::command]
-pub fn list_snapshots() -> Vec<Snapshot> {
-    let dir = snapshot_dir();
+pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
+    let dir = snapshot_dir()?;
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {
         for e in entries.flatten() {
@@ -178,7 +184,7 @@ pub fn list_snapshots() -> Vec<Snapshot> {
         }
     }
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    out
+    Ok(out)
 }
 
 #[tauri::command]
@@ -188,7 +194,7 @@ pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String>
         id: id.clone(), name, created_at: now_ms(),
         drive: Some(result.meta.drive.clone()), result,
     };
-    let path = snapshot_dir().join(format!("{}.json", id));
+    let path = snapshot_dir()?.join(format!("{}.json", id));
     let s = serde_json::to_string(&snap).map_err(|e| format!("Failed to serialize snapshot: {}", e))?;
     fs::write(path, s).map_err(|e| format!("Failed to save snapshot: {}", e))?;
     Ok(id)
@@ -197,7 +203,7 @@ pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String>
 #[tauri::command]
 pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
-    let path = snapshot_dir().join(format!("{}.json", clean));
+    let path = snapshot_dir()?.join(format!("{}.json", clean));
     let s = fs::read_to_string(path).map_err(|e| format!("Snapshot not found: {}", e))?;
     serde_json::from_str(&s).map_err(|e| format!("Failed to parse snapshot: {}", e))
 }
@@ -207,7 +213,7 @@ pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
 pub fn delete_snapshot(id: String) -> Result<bool, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
     if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
-    let path = snapshot_dir().join(format!("{}.json", clean));
+    let path = snapshot_dir()?.join(format!("{}.json", clean));
     if !path.exists() { return Ok(false) }
     fs::remove_file(path).map_err(|e| format!("Delete failed: {}", e))?;
     Ok(true)
@@ -224,8 +230,10 @@ pub(crate) fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Ve
         return Err(format!("Cannot compare snapshots from different drives ({} vs {})",
             before.meta.drive, after.meta.drive));
     }
-    fn flatten(n: &FileNode, m: &mut std::collections::HashMap<String, u64>) {
-        m.insert(n.path.clone(), n.total);
+    // Windows paths are case-insensitive: key by lower-case path to avoid false added/removed pairs
+    // when drive letter or directory casing differs between snapshots.
+    fn flatten(n: &FileNode, m: &mut std::collections::HashMap<String, (String, u64)>) {
+        m.insert(n.path.to_lowercase(), (n.path.clone(), n.total));
         if let Some(ref kids) = n.children { for c in kids { flatten(c, m) } }
     }
     let mut before_map = std::collections::HashMap::new();
@@ -237,15 +245,17 @@ pub(crate) fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Ve
     keys.sort(); keys.dedup();
     let mut out = Vec::new();
     for k in keys {
-        let b = *before_map.get(k).unwrap_or(&0);
-        let a = *after_map.get(k).unwrap_or(&0);
+        if k == "__total_usage__" { continue }
+        let b = before_map.get(k).map(|x| x.1).unwrap_or(0);
+        let a = after_map.get(k).map(|x| x.1).unwrap_or(0);
         let delta = (a as i128 - b as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
         if delta == 0 { continue }
         let kind = if b == 0 { "added" } else if a == 0 { "removed" }
                    else if delta > 0 { "grown" } else { "shrunk" };
+        let display_path = after_map.get(k).or_else(|| before_map.get(k)).map(|x| x.0.clone()).unwrap_or_else(|| k.clone());
         out.push(DiffEntry {
-            path: k.clone(),
-            name: node_display_name(k),
+            name: node_display_name(&display_path),
+            path: display_path,
             kind: kind.into(), delta, before: b, after: a,
         });
     }
@@ -332,6 +342,12 @@ pub fn check_risk(path: String) -> String {
     crate::cleanup::risk_level(&path).to_string()
 }
 
+/// Batch risk grading: one IPC round-trip for large cleanup lists.
+#[tauri::command]
+pub fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
+    paths.iter().map(|p| crate::cleanup::risk_level(p).to_string()).collect()
+}
+
 /// Exact content-hash dedupe (SHA-256, streaming file reads)
 #[tauri::command]
 pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
@@ -348,7 +364,36 @@ fn rand_suffix() -> String {
     format!("{:08x}-{:x}", nanos, std::process::id())
 }
 
-/// Configure scheduled scans (enable / disable)
+fn schedule_file() -> PathBuf {
+    std::env::var("APPDATA")
+        .map(|p| PathBuf::from(p).join("DiskScope").join("schedule.json"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("diskscope-schedule.json"))
+}
+
+fn load_schedule_config() -> Option<ScheduleConfig> {
+    let s = fs::read_to_string(schedule_file()).ok()?;
+    serde_json::from_str(&s).ok()
+}
+
+fn save_schedule_config(cfg: &ScheduleConfig) -> Result<(), String> {
+    let path = schedule_file();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create config directory: {}", e))?;
+    }
+    let s = serde_json::to_string(cfg).map_err(|e| format!("Cannot serialize schedule config: {}", e))?;
+    fs::write(path, s).map_err(|e| format!("Cannot save schedule config: {}", e))
+}
+
+/// Restore the persisted schedule on application startup.
+pub(crate) fn restore_schedule(app: tauri::AppHandle) {
+    if let Some(cfg) = load_schedule_config() {
+        if cfg.enabled && validate_drive(&cfg.drive).is_ok() {
+            crate::schedule::start(app, cfg);
+        }
+    }
+}
+
+/// Configure scheduled scans (enable / disable), persisting the config for the next launch.
 #[tauri::command]
 pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> bool {
     if config.enabled {
@@ -356,11 +401,23 @@ pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> bool
             crate::schedule::stop();
             return false;
         }
-        crate::schedule::start(app, config);
+        if let Err(e) = save_schedule_config(&config) {
+            eprintln!("Schedule configuration not persisted: {}", e);
+        }
+        if !crate::schedule::start(app, config) { return false }
     } else {
         crate::schedule::stop();
+        if let Err(e) = save_schedule_config(&config) {
+            eprintln!("Schedule configuration not persisted: {}", e);
+        }
     }
     crate::schedule::is_running()
+}
+
+/// Persisted schedule configuration (source of truth for the UI).
+#[tauri::command]
+pub fn get_schedule_config() -> Option<ScheduleConfig> {
+    load_schedule_config()
 }
 
 /// Query whether the scheduler is running

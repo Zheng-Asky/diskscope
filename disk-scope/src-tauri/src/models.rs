@@ -18,16 +18,16 @@ pub enum FileCategory {
 
 impl FileCategory {
     pub fn from_ext(ext: &str) -> Self {
-        let e = ext.trim_start_matches('.').to_lowercase();
-        let in_set = |arr: &[&str]| arr.contains(&e.as_str());
-        if in_set(&["mp4","mkv","avi","mov","wmv","flv","webm","m4v","ts"]) { return Self::Video }
-        if in_set(&["jpg","jpeg","png","gif","bmp","webp","svg","tif","tiff","heic","raw"]) { return Self::Image }
-        if in_set(&["mp3","wav","flac","aac","ogg","m4a","wma"]) { return Self::Audio }
-        if in_set(&["pdf","doc","docx","xls","xlsx","ppt","pptx","txt","md","rtf","csv","epub","odt"]) { return Self::Document }
-        if in_set(&["zip","rar","7z","tar","gz","bz2","xz","iso","dmg","cab"]) { return Self::Archive }
-        if in_set(&["exe","dll","sys","msi","bin","dat","tmp","log","ini","cfg","reg","db","sqlite"]) { return Self::System }
-        if in_set(&["js","jsx","ts","tsx","py","java","c","cpp","h","hpp","cs","go","rs","php","rb","sh","bat","ps1","json","yaml","yml","toml","xml","html","css","scss","vue","svelte","sql","gradle","mk"]) { return Self::Code }
-        Self::Other
+        match crate::policy::category_for_ext(ext) {
+            Some("video") => Self::Video,
+            Some("image") => Self::Image,
+            Some("audio") => Self::Audio,
+            Some("document") => Self::Document,
+            Some("archive") => Self::Archive,
+            Some("system") => Self::System,
+            Some("code") => Self::Code,
+            _ => Self::Other,
+        }
     }
 
     #[allow(dead_code)]

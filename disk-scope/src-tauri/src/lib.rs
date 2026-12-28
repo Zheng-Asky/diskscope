@@ -6,11 +6,16 @@ mod commands;
 mod engine;
 mod hash;
 mod models;
+mod policy;
 mod schedule;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(pending_scan: Option<String>) {
     tauri::Builder::default()
+        .setup(|app| {
+            commands::restore_schedule(app.handle().clone());
+            Ok(())
+        })
         .manage(commands::PendingScan(std::sync::Mutex::new(pending_scan)))
         .invoke_handler(tauri::generate_handler![
             commands::health,
@@ -27,9 +32,11 @@ pub fn run(pending_scan: Option<String>) {
             commands::compare_snapshots,
             commands::cleanup_files,
             commands::check_risk,
+            commands::check_risk_batch,
             commands::open_file,
             commands::hash_duplicates,
             commands::configure_schedule,
+            commands::get_schedule_config,
             commands::schedule_status,
         ])
         .run(tauri::generate_context!())
@@ -76,13 +83,16 @@ mod tests {
         assert!(meta["engine"].is_string(), "engine should exist");
     }
 
-    /// C1/H8 regression: canonicalization must block `..` traversal and protect system paths on all drives.
+    /// C1/H8 regression: canonicalization blocks `..` traversal and protects system trees on all drives,
+    /// while allowing legitimate cleanup inside user profile directories (Temp, Downloads, AppData).
     #[test]
     fn test_cleanup_path_normalization_and_protection() {
         let blocked = [
             "C:\\Temp\\..\\Windows\\System32\\config\\SAM",
             "C:/temp/../PROGRAM FILES/app.exe",
-            "C:\\Temp\\..\\..\\Users\\me\\doc.txt",
+            "C:\\Users",
+            "C:\\Users\\me",
+            "C:\\Users\\me\\NTUSER.DAT",
             "C:\\",
             "C:/",
             "C:\\pagefile.sys",
@@ -97,7 +107,14 @@ mod tests {
             assert!(crate::cleanup::is_safe_to_delete(p).is_err(), "should reject: {p}");
             assert_eq!(crate::cleanup::risk_level(p), "protected", "risk should be protected: {p}");
         }
-        let allowed = ["C:\\Temp\\user\\a.txt", "D:\\Data\\report.docx", "E:\\Work\\sub\\file.bin"];
+        let allowed = [
+            "C:\\Temp\\user\\a.txt",
+            "C:\\Users\\zheng\\AppData\\Local\\Temp\\TMP123\\file.tmp",
+            "C:\\Users\\zheng\\Downloads\\duplicate.docx",
+            "C:/Users/zheng/Desktop/report.pdf",
+            "D:\\Data\\report.docx",
+            "E:\\Work\\sub\\file.bin",
+        ];
         for p in allowed {
             assert!(crate::cleanup::is_safe_to_delete(p).is_ok(), "should allow: {p}");
             assert_eq!(crate::cleanup::risk_level(p), "safe", "risk should be safe: {p}");
@@ -106,6 +123,17 @@ mod tests {
             crate::cleanup::normalize_path("C:\\Temp\\..\\Data\\a.txt").unwrap(),
             std::path::PathBuf::from("C:\\Data\\a.txt")
         );
+    }
+
+    /// M8 regression: shared policy.json drives classification and exclusion consistently.
+    #[test]
+    fn test_shared_policy_contract() {
+        assert_eq!(crate::models::FileCategory::from_ext("mp4"), crate::models::FileCategory::Video);
+        assert_eq!(crate::models::FileCategory::from_ext(".TS"), crate::models::FileCategory::Code);
+        assert_eq!(crate::models::FileCategory::from_ext("docx"), crate::models::FileCategory::Document);
+        assert_eq!(crate::models::FileCategory::from_ext("unknownxyz"), crate::models::FileCategory::Other);
+        assert!(crate::policy::excluded().contains("node_modules"));
+        assert!(crate::policy::excluded().contains("$recycle.bin"));
     }
 
     /// H4 regression: civil date conversions and month lengths used by the scheduler.
@@ -186,6 +214,12 @@ mod tests {
 
         let other = make_result("D:", 0, 0, &[]);
         assert!(crate::commands::diff_results(&a, &other).is_err());
+
+        // Case differences in drive letter or directory name must not produce false added/removed pairs.
+        let upper = make_result("C:", 950, 350, &[("C:\\A.TXT", 150), ("C:\\b.txt", 200)]);
+        let d_upper = crate::commands::diff_results(&a, &upper).unwrap();
+        assert_eq!(d_upper.iter().filter(|e| e.kind == "added" || e.kind == "removed").count(), 0);
+        assert!(d_upper.iter().any(|e| e.path.eq_ignore_ascii_case("C:\\a.txt") && e.delta == 50));
     }
 
     /// 2nd-round H1 regression: excluded directories and all their descendants must be pruned,

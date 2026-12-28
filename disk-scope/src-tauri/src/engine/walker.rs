@@ -9,10 +9,9 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-pub(crate) const EXCLUDE: &[&str] = &[
-    "$recycle.bin", "system volume information", "node_modules", ".git",
-    ".svn", "__pycache__", ".cache", "thumbs.db", "desktop.ini",
-];
+pub(crate) fn is_excluded(lower_name: &str) -> bool {
+    crate::policy::excluded().contains(lower_name)
+}
 
 pub struct Ctx {
     pub(crate) nodes: usize,
@@ -50,7 +49,7 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
         if ctx.nodes >= max_files { ctx.truncated = true; break }
         let fname = entry.file_name().to_string_lossy().into_owned();
         let lower = fname.to_lowercase();
-        if EXCLUDE.contains(&lower.as_str()) { continue }
+        if is_excluded(&lower) { continue }
         let full = entry.path();
         ctx.nodes += 1;
 
@@ -113,7 +112,7 @@ fn prune(node: &mut FileNode, max_children: usize) {
             let n = rest.len();
             kids.push(FileNode {
                 id: format!("{}::__others__", node.path), name: format!("Other {} items", n),
-                path: format!("{}\\\\__others__", node.path), node_type: "virtual".into(), size: 0, total,
+                path: format!("{}::__others__", node.path), node_type: "virtual".into(), size: 0, total,
                 file_count: fc, mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
             });
         }

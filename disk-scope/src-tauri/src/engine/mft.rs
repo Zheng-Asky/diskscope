@@ -296,7 +296,7 @@ pub struct MftScanOutput {
 pub(crate) fn prune_excluded(entries: Vec<MftEntry>) -> Vec<MftEntry> {
     let mut excluded: HashSet<u64> = entries.iter()
         .filter(|e| (e.file_ref < 16 && e.file_ref != 5)
-            || (e.is_dir && super::walker::EXCLUDE.contains(&e.name.to_lowercase().as_str())))
+            || (e.is_dir && crate::policy::excluded().contains(&e.name.to_lowercase())))
         .map(|e| e.file_ref)
         .collect();
     if excluded.is_empty() { return entries }
@@ -315,9 +315,43 @@ pub(crate) fn prune_excluded(entries: Vec<MftEntry>) -> Vec<MftEntry> {
     entries.into_iter().filter(|e| !excluded.contains(&e.file_ref)).collect()
 }
 
+/// Aggregate pruned children into a single non-deletable virtual node.
+fn make_virtual_node(path: &str, rest: Vec<FileNode>) -> FileNode {
+    let rest_total: u64 = rest.iter().map(|c| c.total).sum();
+    let rest_files: u64 = rest.iter().map(|c| c.file_count).sum();
+    let n = rest.len();
+    FileNode {
+        id: format!("{}::__others__", path),
+        name: format!("Other {} items", n),
+        path: format!("{}::__others__", path),
+        node_type: "virtual".into(), size: 0, total: rest_total,
+        file_count: rest_files, mtime: 0, category: FileCategory::Other,
+        children: Some(Vec::new()),
+    }
+}
+
+/// Build duplicate pre-filter groups from size + name buckets.
+fn collect_duplicates(by_size: &HashMap<u64, Vec<(String, String)>>) -> Vec<DuplicateGroup> {
+    let mut dups = Vec::new();
+    for (size, items) in by_size {
+        if *size < 1024 * 1024 || items.len() < 2 { continue }
+        let mut by_name: HashMap<&str, Vec<String>> = HashMap::new();
+        for (name, path) in items { by_name.entry(name.as_str()).or_default().push(path.clone()) }
+        for (name, files) in by_name {
+            if files.len() >= 2 {
+                dups.push(DuplicateGroup { hash: format!("{}:{}", size, name), size: *size, files });
+            }
+        }
+    }
+    dups.sort_by(|a, b| b.size.saturating_mul(b.files.len() as u64 - 1)
+        .cmp(&a.size.saturating_mul(a.files.len() as u64 - 1)));
+    dups.truncate(50);
+    dups
+}
+
 /// Rebuild the directory tree from MFT records with cycle, depth, and child-count protection.
 fn build_tree(
-    entries: Vec<MftEntry>, drive: &str, max_depth: usize, max_children: usize,
+    entries: Vec<MftEntry>, drive: &str, max_depth: usize, max_children: usize, max_files: usize,
 ) -> (FileNode, Vec<TopFile>, Vec<DuplicateGroup>, u64, u64, bool) {
     // Apply the same exclusion policy as the recursive fallback engine, including descendants.
     let entries = prune_excluded(entries);
@@ -334,19 +368,25 @@ fn build_tree(
     let root_idx = match root_idx {
         Some(i) => i,
         None => {
-            // No root record: synthesize a drive root and attach all entries as its children.
+            // No root record: synthesize a drive root and attach all entries as its children,
+            // applying the same child-count pruning and duplicate pre-filter as the normal path.
             let mut kids = Vec::new();
             let mut top = Vec::new();
+            let mut by_size: HashMap<u64, Vec<(String, String)>> = HashMap::new();
             let mut total = 0u64;
             let mut file_count = 0u64;
             let dir_count = entries.iter().filter(|e| e.is_dir).count() as u64;
-            for (i, e) in entries.iter().enumerate() {
+            for e in &entries {
+                if !e.is_dir && file_count >= max_files as u64 { continue }
                 let path = format!("{}\\{}", drive.trim_end_matches('\\'), e.name);
                 let ext = std::path::Path::new(&e.name).extension()
                     .map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
                 let cat = if e.is_dir { FileCategory::Other } else { FileCategory::from_ext(&ext) };
                 if !e.is_dir && e.size >= 50 * 1024 * 1024 {
                     top.push(TopFile { path: path.clone(), name: e.name.clone(), size: e.size, category: cat, mtime: e.mtime });
+                }
+                if !e.is_dir && e.size >= 1024 * 1024 {
+                    by_size.entry(e.size).or_default().push((e.name.clone(), path.clone()));
                 }
                 total += e.size;
                 file_count += if e.is_dir { 0 } else { 1 };
@@ -357,16 +397,19 @@ fn build_tree(
                     file_count: if e.is_dir { 0 } else { 1 }, mtime: e.mtime,
                     category: cat, children: if e.is_dir { Some(Vec::new()) } else { None },
                 });
-                let _ = i;
             }
             kids.sort_by(|a, b| b.total.cmp(&a.total));
+            if kids.len() > max_children {
+                let rest = kids.split_off(max_children);
+                kids.push(make_virtual_node(drive, rest));
+            }
             top.sort_by(|a, b| b.size.cmp(&a.size));
             top.truncate(100);
             return (FileNode {
                 id: drive.into(), name: drive.into(), path: drive.into(), node_type: "dir".into(),
                 size: 0, total, file_count, mtime: 0, category: FileCategory::Other,
                 children: Some(kids),
-            }, top, Vec::new(), file_count, dir_count, false);
+            }, top, collect_duplicates(&by_size), file_count, dir_count, true);
         }
     };
 
@@ -388,15 +431,21 @@ fn build_tree(
     let mut top = Vec::new();
     let mut by_size: HashMap<u64, Vec<(String, String)>> = HashMap::new();
     let mut truncated = false;
+    let mut files_kept = 0usize;
 
     fn build(
         idx: usize, entries: &[MftEntry], children: &HashMap<u64, Vec<usize>>,
         parent_path: &str, drive_root: &str, depth: usize, max_depth: usize, max_children: usize,
-        visited: &mut HashSet<usize>, top: &mut Vec<TopFile>,
+        max_files: usize, visited: &mut HashSet<usize>, top: &mut Vec<TopFile>,
         by_size: &mut HashMap<u64, Vec<(String, String)>>, truncated: &mut bool,
+        files_kept: &mut usize,
     ) -> Option<FileNode> {
         if !visited.insert(idx) { *truncated = true; return None }
         let e = &entries[idx];
+        if !e.is_dir {
+            if *files_kept >= max_files { *truncated = true; return None }
+            *files_kept += 1;
+        }
         let path = if parent_path.is_empty() {
             format!("{}\\{}", drive_root.trim_end_matches('\\'), e.name)
         } else {
@@ -433,7 +482,7 @@ fn build_tree(
                 for &ci in idxs {
                     if ci == idx { continue }
                     if let Some(child) = build(ci, entries, children, &path, drive_root, depth + 1,
-                        max_depth, max_children, visited, top, by_size, truncated)
+                        max_depth, max_children, max_files, visited, top, by_size, truncated, files_kept)
                     {
                         total += child.total;
                         file_count += child.file_count;
@@ -443,17 +492,7 @@ fn build_tree(
                 if kids.len() > max_children {
                     kids.sort_by(|a, b| b.total.cmp(&a.total));
                     let rest: Vec<FileNode> = kids.split_off(max_children);
-                    let rest_total: u64 = rest.iter().map(|c| c.total).sum();
-                    let rest_files: u64 = rest.iter().map(|c| c.file_count).sum();
-                    let n = rest.len();
-                    kids.push(FileNode {
-                        id: format!("{}::__others__", path),
-                        name: format!("Other {} items", n),
-                        path: format!("{}\\\\__others__", path),
-                        node_type: "virtual".into(), size: 0, total: rest_total,
-                        file_count: rest_files, mtime: 0, category: FileCategory::Other,
-                        children: Some(Vec::new()),
-                    });
+                    kids.push(make_virtual_node(&path, rest));
                     *truncated = true;
                 } else {
                     kids.sort_by(|a, b| b.total.cmp(&a.total));
@@ -469,7 +508,8 @@ fn build_tree(
     }
 
     let root = build(root_idx, &entries, &children_map, "", drive, 0, max_depth, max_children,
-        &mut visited, &mut top, &mut by_size, &mut truncated).unwrap_or_else(|| FileNode {
+        max_files, &mut visited, &mut top, &mut by_size, &mut truncated, &mut files_kept)
+        .unwrap_or_else(|| FileNode {
             id: drive.into(), name: drive.into(), path: drive.into(), node_type: "dir".into(),
             size: 0, total: 0, file_count: 0, mtime: 0, category: FileCategory::Other,
             children: Some(Vec::new()),
@@ -477,20 +517,7 @@ fn build_tree(
     top.sort_by(|a, b| b.size.cmp(&a.size));
     top.truncate(100);
 
-    let mut dups = Vec::new();
-    for (size, items) in &by_size {
-        if *size < 1024 * 1024 || items.len() < 2 { continue }
-        let mut by_name: HashMap<&str, Vec<String>> = HashMap::new();
-        for (name, path) in items { by_name.entry(name.as_str()).or_default().push(path.clone()) }
-        for (name, files) in by_name {
-            if files.len() >= 2 {
-                dups.push(DuplicateGroup { hash: format!("{}:{}", size, name), size: *size, files });
-            }
-        }
-    }
-    dups.sort_by(|a, b| b.size.saturating_mul(b.files.len() as u64 - 1)
-        .cmp(&a.size.saturating_mul(a.files.len() as u64 - 1)));
-    dups.truncate(50);
+    let dups = collect_duplicates(&by_size);
 
     let dir_count = entries.iter().filter(|e| e.is_dir).count() as u64;
     let file_count = root.file_count;
@@ -500,15 +527,15 @@ fn build_tree(
 /// MFT direct-read entry: returns full scan output including duration and truncation status.
 pub fn scan_mft(drive: &str, max_files: usize, max_depth: usize, max_children: usize) -> Result<MftScanOutput, String> {
     let started = Instant::now();
-    let mut entries = read_mft(drive)?;
-    let truncated = entries.len() > max_files;
-    if truncated { entries.truncate(max_files) }
+    let entries = read_mft(drive)?;
+    // Enforce max_files while building the tree rather than truncating raw MFT records,
+    // which would orphan children whose parent record was cut off.
     let (root, top_files, duplicate_groups, file_count, dir_count, tree_truncated) =
-        build_tree(entries, drive, max_depth, max_children);
+        build_tree(entries, drive, max_depth, max_children, max_files);
     let duration_ms = started.elapsed().as_millis() as u64;
     let label = format!("MFT direct read · {}ms", duration_ms);
     Ok(MftScanOutput {
         root, top_files, duplicate_groups, file_count, dir_count,
-        duration_ms, truncated: truncated || tree_truncated, engine_label: label,
+        duration_ms, truncated: tree_truncated, engine_label: label,
     })
 }

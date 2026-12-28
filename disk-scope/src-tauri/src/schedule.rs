@@ -8,12 +8,15 @@ use crate::models::{ScheduleConfig, Snapshot};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
 
-static STOP_FLAG: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
-static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+struct WorkerState {
+    stop: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+}
+
+static WORKER_STATE: Mutex<Option<WorkerState>> = Mutex::new(None);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,9 +84,10 @@ pub(crate) fn local_time(utc_secs: u64) -> LocalTime {
     }
     #[cfg(not(windows))]
     {
-        let t = utc_secs as i64 + 8 * 3600;
+        // Non-Windows test hosts use UTC; Windows builds use GetLocalTime above.
+        let t = utc_secs as i64;
         let days = t.div_euclid(86400);
-        LocalTime { days, offset_secs: 8 * 3600 }
+        LocalTime { days, offset_secs: 0 }
     }
 }
 
@@ -124,12 +128,25 @@ pub(crate) fn next_due(cfg: &ScheduleConfig, now_secs: u64, after_secs: u64) -> 
     None
 }
 
-/// Start the scheduler thread (repeated calls stop and join the previous one first).
-pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) {
-    stop();
+/// Start the scheduler thread after the previous worker has exited.
+/// Returns false if a previous scan is still winding down (prevents overlapping scans).
+pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) -> bool {
+    let prev_finished = stop();
+    if let Some(finished) = prev_finished {
+        // Wait briefly for the previous worker to finish before launching a new one.
+        for _ in 0..200 {
+            if finished.load(Ordering::SeqCst) { break }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if !finished.load(Ordering::SeqCst) { return false }
+    }
     let flag = Arc::new(AtomicBool::new(true));
+    let finished = Arc::new(AtomicBool::new(false));
     let worker_stop = flag.clone();
-    if let Ok(mut g) = STOP_FLAG.lock() { *g = Some(flag) }
+    let worker_finished = finished.clone();
+    if let Ok(mut g) = WORKER_STATE.lock() {
+        *g = Some(WorkerState { stop: flag, finished });
+    }
     RUNNING.store(true, Ordering::SeqCst);
 
     let handle = std::thread::spawn(move || {
@@ -148,11 +165,11 @@ pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) {
                         created_at: secs * 1000, drive: Some(cfg.drive.clone()),
                         result: result.clone(),
                     };
-                    let dir = crate::commands::snapshot_dir();
-                    let saved = std::fs::create_dir_all(&dir)
-                        .and_then(|_| serde_json::to_string(&snap)
-                            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)))
-                        .and_then(|s| std::fs::write(dir.join(format!("{}.json", id)), s));
+                    let saved = crate::commands::snapshot_dir()
+                        .and_then(|dir| serde_json::to_string(&snap)
+                            .map_err(|e| format!("Failed to serialize snapshot: {}", e))
+                            .and_then(|s| std::fs::write(dir.join(format!("{}.json", id)), s)
+                                .map_err(|e| e.to_string())));
 
                     let ev = match saved {
                         Ok(()) => ScheduleEvent {
@@ -173,31 +190,29 @@ pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) {
                 }
             }
             for _ in 0..10 {
-                if !worker_stop.load(Ordering::SeqCst) { return }
+                if !worker_stop.load(Ordering::SeqCst) { break }
                 std::thread::sleep(Duration::from_secs(1));
             }
         }
+        worker_finished.store(true, Ordering::SeqCst);
     });
-    if let Ok(mut g) = WORKER.lock() { *g = Some(handle) }
+    let _ = handle;
+    true
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Signal the scheduler to stop and wait for the worker to exit.
-pub fn stop() {
+/// Signal the scheduler to stop and return the previous worker's completion handle.
+pub(crate) fn stop() -> Option<Arc<AtomicBool>> {
     RUNNING.store(false, Ordering::SeqCst);
-    if let Ok(mut g) = STOP_FLAG.lock() {
-        if let Some(flag) = g.take() { flag.store(false, Ordering::SeqCst) }
-    }
-    if let Ok(mut g) = WORKER.lock() {
-        if let Some(handle) = g.take() {
-            // Join on a detached waiter so a long-running scan never blocks the UI command.
-            std::thread::spawn(move || { let _ = handle.join(); });
-        }
-    }
+    let state = WORKER_STATE.lock().ok().and_then(|mut g| g.take());
+    state.map(|s| {
+        s.stop.store(false, Ordering::SeqCst);
+        s.finished
+    })
 }
 
 pub fn is_running() -> bool {
-    RUNNING.load(Ordering::SeqCst) && STOP_FLAG.lock().ok().and_then(|g| g.clone())
-        .map(|f| f.load(Ordering::SeqCst)).unwrap_or(false)
+    RUNNING.load(Ordering::SeqCst) && WORKER_STATE.lock().ok().and_then(|g| g.as_ref()
+        .map(|s| s.stop.load(Ordering::SeqCst))).unwrap_or(false)
 }

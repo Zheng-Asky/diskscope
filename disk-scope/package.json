@@ -11,6 +11,8 @@
     "dev:server": "node server/scan-server.cjs",
     "build": "tsc -b && vite build",
     "test:search": "node tests/search.test.mjs",
+    "test:policy": "node tests/policy.test.mjs",
+    "test": "npm run test:search && npm run test:policy",
     "preview": "vite preview --host 127.0.0.1",
     "electron": "electron .",
     "tauri": "tauri",

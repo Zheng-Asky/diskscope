@@ -59,6 +59,11 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   const criteriaRef = useRef(criteria)
   criteriaRef.current = criteria
   const timerRef = useRef<number | null>(null)
+  const copiedTimer = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
+  }, [])
   const set = (patch: Partial<SearchCriteria>) => onCriteriaChange({ ...criteria, ...patch })
 
   // Build the index only once for the active result; avoid duplicating work when App already provides it
@@ -146,7 +151,8 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
     try {
       await navigator.clipboard.writeText(node.path)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
+      copiedTimer.current = window.setTimeout(() => { setCopied(false); copiedTimer.current = null }, 1800)
     } catch { /* clipboard unavailable in this context */ }
   }
 

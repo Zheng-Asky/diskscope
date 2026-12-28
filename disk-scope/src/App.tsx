@@ -42,6 +42,8 @@ export default function App() {
   const { t, locale, setLocale } = useI18n()
   const [drives, setDrives] = useState<DriveInfo[]>([])
   const [drive, setDrive] = useState('')
+  const driveRef = useRef('')
+  driveRef.current = drive
   const [result, setResult] = useState<ScanResult | null>(null)
   // Cache scan results by drive: switching drives restores the cached result instantly; unscanned drives show the initial state
   const resultCache = useRef<Record<string, ScanResult>>({})
@@ -85,9 +87,11 @@ export default function App() {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => { setToast(''); toastTimer.current = null }, 4500)
   }, [])
+  const rescanTimer = useRef<number | null>(null)
   useEffect(() => () => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
     if (quickTimer.current !== null) window.clearTimeout(quickTimer.current)
+    if (rescanTimer.current !== null) window.clearTimeout(rescanTimer.current)
   }, [])
 
   const loadDrives = useCallback(async () => {
@@ -149,6 +153,8 @@ export default function App() {
   const doScan = useCallback(async (targetDrive?: string) => {
     const d = targetDrive || drive
     if (!d || scanning) return
+    // Keep the selected drive and the scan result in sync when an explicit target drive is passed.
+    if (d !== driveRef.current) { driveRef.current = d; setDrive(d) }
 
     // On-demand elevation: for the Tauri desktop build as a non-admin, Scan triggers one UAC prompt and restarts
     if ('__TAURI_INTERNALS__' in window) {
@@ -202,7 +208,7 @@ export default function App() {
       return
     }
     setCurrent(n)
-    setBreadcrumb((b) => [...b, n])
+    setBreadcrumb((b) => b.some((x) => x.path === n.path) ? b : [...b, n])
     setSelected(null)
     setFilterCategory(null)
   }, [notify, t])
@@ -280,7 +286,7 @@ export default function App() {
       }
       setResult(snap.result); setCurrent(snap.result.root)
       setBreadcrumb([snap.result.root]); setSelected(null); setDiff(null)
-      setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
+      setFilterCategory(null); setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
       notify(t('side.snapshotLoaded', { name: snap.name }))
     } catch (e) { notify(t('side.loadFailed', { msg: (e as Error).message })) }
   }
@@ -338,36 +344,44 @@ export default function App() {
     } catch (e) { notify(t('side.compareFailed', { msg: (e as Error).message })) }
   }
 
-  // Add to cleanup list (async risk check) — shared for nodes or paths
-  const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string }[]) => {
-    const fresh = items.filter((n) => !cleanupItems.some((i) => i.path === n.path))
+  // Add to cleanup list (batched risk check) — shared for nodes or paths.
+  // Virtual "Other N items" nodes represent aggregated children and are never deletable.
+  const RISK_BATCH = 200
+  const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string; nodeType?: FileNode['type'] }[]) => {
+    const fresh = items.filter((n) =>
+      n.nodeType !== 'virtual' && !n.path.includes('__others__') && !cleanupItems.some((i) => i.path === n.path))
     if (fresh.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
-    const added: CleanupItem[] = fresh.map((n) => ({ ...n, risk: 'checking' }))
+    const added: CleanupItem[] = fresh.map((n) => ({ path: n.path, name: n.name, size: n.size, category: n.category, risk: 'checking' }))
     setCleanupItems((prev) => [...prev, ...added])
     setShowCleanup(true)
-    added.forEach(async (item) => {
-      try {
-        const risk = await api.checkRisk(item.path)
-        setCleanupItems((prev) => prev.map((i) => i.path === item.path ? { ...i, risk } : i))
-      } catch {
-        setCleanupItems((prev) => prev.map((i) => i.path === item.path ? { ...i, risk: 'protected' } : i))
+    // One IPC per batch and one state update per batch: avoids O(n^2) renders on large lists.
+    void (async () => {
+      for (let i = 0; i < added.length; i += RISK_BATCH) {
+        const chunk = added.slice(i, i + RISK_BATCH)
+        let risks: ('safe' | 'protected')[]
+        try { risks = await api.checkRiskBatch(chunk.map((x) => x.path)) }
+        catch { risks = chunk.map(() => 'protected' as const) }
+        const patch = new Map(chunk.map((x, j) => [x.path, risks[j]]))
+        setCleanupItems((prev) => prev.map((it) => patch.has(it.path) ? { ...it, risk: patch.get(it.path)! } : it))
       }
-    })
+    })()
   }, [cleanupItems, notify, t])
 
   const addCleanup = useCallback((nodes: FileNode[]) => {
-    addCleanupItems(nodes.map((n) => ({ path: n.path, name: n.name, size: n.total, category: n.category })))
+    addCleanupItems(nodes.filter((n) => n.type !== 'virtual')
+      .map((n) => ({ path: n.path, name: n.name, size: n.total, category: n.category, nodeType: n.type })))
   }, [addCleanupItems])
 
   const addCleanupByPath = useCallback((paths: string[], bytes: number) => {
     const byPath = new Map(searchIndex?.entries.map((e) => [e.node.path, e.node]) || [])
-    addCleanupItems(paths.map((p) => {
+    addCleanupItems(paths.filter((p) => !p.includes('__others__')).map((p) => {
       const node = byPath.get(p)
       return {
         path: p,
         name: node?.name || p.split('\\').pop() || p,
         size: node ? node.total : (paths.length === 1 ? bytes : Math.round(bytes / paths.length)),
         category: node?.category || 'other',
+        nodeType: node?.type,
       }
     }))
   }, [addCleanupItems, searchIndex])
@@ -375,9 +389,15 @@ export default function App() {
   const onCleanupExecuted = async (res: CleanupResult) => {
     notify(t('cleanup.doneToast', { n: res.succeeded, size: formatBytes(res.freedBytes) }))
     setCleanupItems([])
-    // Capture the drive at cleanup time so switching drives during the delay never rescans the wrong one
+    // Capture the drive at cleanup time; skip the rescan if the user has switched drives meanwhile.
     const target = drive
-    if (res.succeeded > 0) window.setTimeout(() => doScan(target), 500)
+    if (res.succeeded > 0) {
+      if (rescanTimer.current !== null) window.clearTimeout(rescanTimer.current)
+      rescanTimer.current = window.setTimeout(() => {
+        rescanTimer.current = null
+        if (driveRef.current === target) doScan(target)
+      }, 500)
+    }
   }
 
   // Top-bar search box: debounce 150ms into search criteria; Enter applies immediately and opens the advanced panel

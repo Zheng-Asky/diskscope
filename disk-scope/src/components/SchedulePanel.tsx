@@ -47,7 +47,13 @@ export default function SchedulePanel({ drives, drive, onClose, onScheduled }: P
   const [running, setRunning] = useState(false)
 
   useEffect(() => {
-    api.scheduleStatus().then(setRunning).catch(() => {})
+    let cancelled = false
+    // Rust-persisted configuration is the source of truth, so UI and restored scheduler always agree.
+    api.scheduleConfig().then((saved) => {
+      if (!cancelled && saved) setCfg({ ...DEFAULT, ...saved })
+    }).catch(() => {})
+    api.scheduleStatus().then((v) => { if (!cancelled) setRunning(v) }).catch(() => {})
+    return () => { cancelled = true }
   }, [])
 
   const apply = async () => {

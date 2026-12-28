@@ -24,11 +24,19 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
 
   const rows = useMemo(() => {
     let list = [...(node.children || [])]
-    if (filterCategory) list = list.filter((n) => n.category === filterCategory)
     if (matcher && !matcher.error) {
       list = list.filter((n) => matcher.test(makeIndexEntry(n)))
     }
-    return list.sort((a, b) => b.total - a.total)
+    // Category filter highlights matching files and dims others (same semantics as Treemap/Sunburst).
+    list.sort((a, b) => {
+      if (filterCategory) {
+        const am = a.type !== 'dir' && a.category === filterCategory ? 1 : 0
+        const bm = b.type !== 'dir' && b.category === filterCategory ? 1 : 0
+        if (am !== bm) return bm - am
+      }
+      return b.total - a.total
+    })
+    return list
   }, [node, filterCategory, matcher])
 
   return (
@@ -40,10 +48,11 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
         {rows.length === 0 && <div className="empty-row">{t('view.noMatch')}</div>}
         {rows.map((n) => {
           const idx = CATEGORY_COLOR_INDEX[n.category]
+          const dim = filterCategory && n.type !== 'dir' && n.category !== filterCategory
           return (
             <div
               key={n.id}
-              className={`tree-row ${selectedId === n.id ? 'selected' : ''}`}
+              className={`tree-row ${selectedId === n.id ? 'selected' : ''}${dim ? ' dim' : ''}`}
               onClick={() => onSelect(n)}
               onDoubleClick={() => onDrill(n)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}

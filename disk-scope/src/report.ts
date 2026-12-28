@@ -5,10 +5,12 @@ import type { ScanResult, DiffEntry, FileNode } from './types'
 import { t, getLocale, type MessageKey } from './i18n'
 
 function fmt(n: number): string {
-  if (n <= 0) return '0 B'
+  if (!Number.isFinite(n) || n === 0) return '0 B'
+  const sign = n < 0 ? '-' : ''
+  const a = Math.abs(n)
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1)
-  return `${(n / Math.pow(1024, i)).toFixed(1)} ${u[i]}`
+  const i = Math.min(Math.floor(Math.log(a) / Math.log(1024)), u.length - 1)
+  return `${sign}${(a / Math.pow(1024, i)).toFixed(1)} ${u[i]}`
 }
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -79,7 +81,7 @@ export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): stri
     h += `<h2>${esc(t('report.diff'))}</h2><table><thead><tr><th>${esc(t('report.kind'))}</th><th>${esc(t('report.name'))}</th><th>${esc(t('report.delta'))}</th><th>${esc(t('report.path'))}</th></tr></thead><tbody>`
     for (const e of diff.slice(0, 40)) {
       const cls = e.kind in label ? e.kind : 'removed'
-      h += `<tr><td><span class="badge ${cls}">${esc(t(label[e.kind] || 'diff.removed'))}</span></td><td>${esc(e.name)}</td><td class="num">${e.delta > 0 ? '+' : ''}${fmt(Math.abs(e.delta))}</td><td style="font-size:11px;color:#6b7a90;word-break:break-all">${esc(e.path)}</td></tr>`
+      h += `<tr><td><span class="badge ${cls}">${esc(t(label[e.kind] || 'diff.removed'))}</span></td><td>${esc(e.name)}</td><td class="num">${e.delta > 0 ? '+' : ''}${fmt(e.delta)}</td><td style="font-size:11px;color:#6b7a90;word-break:break-all">${esc(e.path)}</td></tr>`
     }
     if (!diff.length) h += `<tr><td colspan="4" style="color:#98a5b8">${esc(t('report.noChanges'))}</td></tr>`
     h += '</tbody></table>'
