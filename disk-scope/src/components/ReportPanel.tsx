@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ScanResult, DiffEntry } from '../types'
 import { generateHtmlReport, generateCsvReport } from '../report'
 import { useI18n } from '../i18n'
+import { useEscape } from '../useEscape'
 
 interface Props {
   result: ScanResult
@@ -30,6 +31,7 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const [html, setHtml] = useState('')
   const [busy, setBusy] = useState(false)
   const printRef = useRef<HTMLIFrameElement>(null)
+  useEscape(onClose)
   const revokeTimers = useRef<number[]>([])
   useEffect(() => () => {
     for (const id of revokeTimers.current) window.clearTimeout(id)

@@ -262,6 +262,19 @@ mod tests {
         assert_eq!(v.total, 20);
     }
 
+    /// Scheduler must reject unknown or out-of-range intervals rather than idling forever.
+    #[test]
+    fn test_schedule_interval_validation() {
+        assert!(crate::commands::validate_interval("daily"));
+        assert!(crate::commands::validate_interval("weekly"));
+        assert!(crate::commands::validate_interval("monthly"));
+        assert!(crate::commands::validate_interval("hours:1"));
+        assert!(crate::commands::validate_interval("hours:720"));
+        assert!(!crate::commands::validate_interval("hours:0"));
+        assert!(!crate::commands::validate_interval("hours:721"));
+        assert!(!crate::commands::validate_interval("hourly"));
+    }
+
     /// 2nd-round H3 regression: hash reads are bounded to authorized scanned drives
     /// and pass the cleanup safety boundary.
     #[test]

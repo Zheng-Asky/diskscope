@@ -268,7 +268,6 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .help-list { margin-left: 18px; line-height: 1.9; font-size: 12px; color: var(--muted); }
 .help-list li { margin-bottom: 4px; }
-kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
 .toast { position: fixed; bottom: 38px; left: 50%; transform: translateX(-50%); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 18px; font-size: 12px; z-index: 60; box-shadow: 0 8px 24px rgba(0,0,0,.4); max-width: 80vw; text-align: center; }
 
 /* ===== Search panel ===== */

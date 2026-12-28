@@ -93,7 +93,9 @@ export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): stri
 
 function csvCell(v: string | number): string {
   const s = String(v)
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  // Guard against spreadsheet formula injection from filenames/paths (e.g. "=HYPERLINK(...)").
+  const safe = typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 export function generateCsvReport(result: ScanResult): string {

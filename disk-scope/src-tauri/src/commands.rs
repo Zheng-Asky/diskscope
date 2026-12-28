@@ -155,11 +155,12 @@ pub fn list_drives() -> Vec<DriveInfo> {
 
 #[tauri::command]
 pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> ScanResult {
+    // Bound IPC parameters so a malformed request cannot trigger unbounded work or memory use.
     let res = engine::scan(
         &drive,
-        max_depth.unwrap_or(7),
-        max_files.unwrap_or(500_000),
-        max_children.unwrap_or(150),
+        max_depth.unwrap_or(7).clamp(1, 64),
+        max_files.unwrap_or(500_000).clamp(1_000, 2_000_000),
+        max_children.unwrap_or(150).clamp(20, 1_000),
     );
     if res.meta.drive.len() >= 2 {
         authorize_drive(&res.meta.drive);
@@ -203,6 +204,7 @@ pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String>
 #[tauri::command]
 pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
+    if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
     let path = snapshot_dir()?.join(format!("{}.json", clean));
     let s = fs::read_to_string(path).map_err(|e| format!("Snapshot not found: {}", e))?;
     serde_json::from_str(&s).map_err(|e| format!("Failed to parse snapshot: {}", e))
@@ -384,34 +386,50 @@ fn save_schedule_config(cfg: &ScheduleConfig) -> Result<(), String> {
     fs::write(path, s).map_err(|e| format!("Cannot save schedule config: {}", e))
 }
 
+pub(crate) fn validate_interval(interval: &str) -> bool {
+    if matches!(interval, "daily" | "weekly" | "monthly") { return true }
+    if let Some(rest) = interval.strip_prefix("hours:") {
+        return rest.parse::<u64>().map(|n| (1..=720).contains(&n)).unwrap_or(false);
+    }
+    false
+}
+
 /// Restore the persisted schedule on application startup.
 pub(crate) fn restore_schedule(app: tauri::AppHandle) {
     if let Some(cfg) = load_schedule_config() {
-        if cfg.enabled && validate_drive(&cfg.drive).is_ok() {
+        if cfg.enabled && validate_drive(&cfg.drive).is_ok() && validate_interval(&cfg.interval) {
             crate::schedule::start(app, cfg);
         }
     }
 }
 
 /// Configure scheduled scans (enable / disable), persisting the config for the next launch.
+/// Returns the resulting running state, or an explicit error so the UI never mistakes a
+/// busy worker / invalid drive for "schedule disabled".
 #[tauri::command]
-pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> bool {
+pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> Result<bool, String> {
     if config.enabled {
         if validate_drive(&config.drive).is_err() {
             crate::schedule::stop();
-            return false;
+            return Err("Invalid drive letter (expected e.g. C:)".into());
+        }
+        if !validate_interval(&config.interval) {
+            crate::schedule::stop();
+            return Err("Invalid schedule interval".into());
         }
         if let Err(e) = save_schedule_config(&config) {
             eprintln!("Schedule configuration not persisted: {}", e);
         }
-        if !crate::schedule::start(app, config) { return false }
+        if !crate::schedule::start(app, config) {
+            return Err("Previous scheduled scan is still running; please retry shortly".into());
+        }
     } else {
         crate::schedule::stop();
         if let Err(e) = save_schedule_config(&config) {
             eprintln!("Schedule configuration not persisted: {}", e);
         }
     }
-    crate::schedule::is_running()
+    Ok(crate::schedule::is_running())
 }
 
 /// Persisted schedule configuration (source of truth for the UI).

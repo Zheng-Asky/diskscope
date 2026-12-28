@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { DriveInfo, ScheduleConfig } from '../types'
 import { api } from '../api'
 import { useI18n } from '../i18n'
+import { useEscape } from '../useEscape'
 
 const KEY = 'diskscope.schedule'
 const VALID_INTERVALS = ['daily', 'weekly', 'monthly', 'hours:6', 'hours:12', 'hours:24']
@@ -45,6 +46,7 @@ export default function SchedulePanel({ drives, drive, onClose, onScheduled }: P
   const { t } = useI18n()
   const [cfg, setCfg] = useState<ScheduleConfig>(() => loadConfig(drive))
   const [running, setRunning] = useState(false)
+  useEscape(onClose)
 
   useEffect(() => {
     let cancelled = false

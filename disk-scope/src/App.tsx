@@ -262,14 +262,15 @@ export default function App() {
       if (e.key === 'Escape') {
         if (deleteTarget) { if (!deleting) setDeleteTarget(null); return }
         if (snapMenu) { setSnapMenu(null); return }
+        if (showHelp) { setShowHelp(false); return }
         // A modal handles its own Escape; do not also navigate up in the background view.
-        if (showTrend || showGovernance || showReport || showSchedule) return
+        if (showTrend || showGovernance || showReport || showSchedule || showCleanup) return
         goUp()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule])
+  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showCleanup, showHelp])
 
   const saveSnapshot = async () => {
     if (!result) return notify(t('side.scanFirst'))

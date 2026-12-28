@@ -8,6 +8,7 @@ import { collectTempFiles, collectBigFiles, duplicateCleanupPaths } from '../gov
 import { buildIndex, type SearchIndex } from '../search'
 import { api } from '../api'
 import { useI18n } from '../i18n'
+import { useEscape } from '../useEscape'
 
 type Tab = 'dup' | 'big' | 'temp'
 
@@ -26,6 +27,7 @@ export default function GovernancePanel({ result, index, onClose, onLocate, onCl
   const [hashState, setHashState] = useState<HashResult | null>(null)
   const [hashing, setHashing] = useState(false)
   const [hashError, setHashError] = useState('')
+  useEscape(onClose)
 
   const candidates = result.duplicateGroups || []
   const activeDups = hashState ? hashState.groups : candidates

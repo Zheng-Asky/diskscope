@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FileNode, Snapshot } from '../types'
 import { formatBytes, formatDate } from '../types'
 import { useI18n } from '../i18n'
+import { useEscape } from '../useEscape'
 
 interface Props {
   snapshots: Snapshot[]
@@ -37,11 +38,7 @@ export default function TrendPanel({ snapshots, drive, onClose, onLoad }: Props)
   }, [points, selectedIdx])
 
   // Esc to close
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   // When the snapshot count changes, clamp an out-of-range selection to the last item
   useEffect(() => {

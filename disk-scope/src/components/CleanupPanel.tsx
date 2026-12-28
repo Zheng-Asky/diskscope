@@ -6,6 +6,7 @@ import type { CleanupResult } from '../types'
 import { formatBytes } from '../types'
 import { api } from '../api'
 import { useI18n } from '../i18n'
+import { useEscape } from '../useEscape'
 
 export interface CleanupItem {
   path: string
@@ -29,6 +30,11 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
   const [confirming, setConfirming] = useState(false)
   const [execError, setExecError] = useState('')
   const [result, setResult] = useState<CleanupResult | null>(null)
+  useEscape(() => {
+    if (executing) return
+    if (confirming) setConfirming(false)
+    else onClose()
+  })
 
   const safeItems = items.filter((i) => i.risk === 'safe')
   const protectedItems = items.filter((i) => i.risk === 'protected')
