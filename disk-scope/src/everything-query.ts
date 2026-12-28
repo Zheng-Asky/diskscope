@@ -173,7 +173,7 @@ const SIZE_CONST: Record<string, [number, number]> = {
   gigantic: [128 * 1024 ** 2 + 1, Number.MAX_SAFE_INTEGER],
 }
 function parseSizeVal(v: string): number {
-  const m = v.trim().toLowerCase().match(/^([\d.]+)\s*(b|k|kb|m|mb|g|gb|t|tb)?$/)
+  const m = v.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|k|kb|m|mb|g|gb|t|tb)?$/)
   if (!m) return NaN
   return Math.round(parseFloat(m[1]) * (SIZE_UNITS[m[2] || 'b'] || 1))
 }

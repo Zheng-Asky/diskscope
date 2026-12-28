@@ -12,7 +12,7 @@ interface Props {
   onClose: () => void
 }
 
-function download(content: string, filename: string, mime: string) {
+function download(content: string, filename: string, mime: string): number {
   const blob = new Blob([content], { type: mime })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -22,7 +22,7 @@ function download(content: string, filename: string, mime: string) {
   a.click()
   document.body.removeChild(a)
   // WebView2 may start the download asynchronously; delay URL revocation.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+  return window.setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 export default function ReportPanel({ result, diff, onClose }: Props) {
@@ -30,6 +30,13 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const [html, setHtml] = useState('')
   const [busy, setBusy] = useState(false)
   const printRef = useRef<HTMLIFrameElement>(null)
+  const revokeTimers = useRef<number[]>([])
+  useEffect(() => () => {
+    for (const id of revokeTimers.current) window.clearTimeout(id)
+  }, [])
+  const triggerDownload = (content: string, filename: string, mime: string) => {
+    revokeTimers.current.push(download(content, filename, mime))
+  }
 
   // Generate reports in the frontend so HTML / CSV always match the current UI language
   useEffect(() => {
@@ -42,14 +49,16 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const base = `DiskScope-${result.meta.drive.replace(':', '')}-${timestamp}`
 
   const exportHtml = () => {
-    download(html, `${base}.html`, 'text/html;charset=utf-8')
+    triggerDownload(html, `${base}.html`, 'text/html;charset=utf-8')
   }
 
   const exportCsv = async () => {
     setBusy(true)
     try {
+      // Yield once so the busy indicator paints before walking a large tree for CSV generation.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
       const csv = generateCsvReport(result)
-      download('\ufeff' + csv, `${base}-files.csv`, 'text/csv;charset=utf-8')
+      triggerDownload('\ufeff' + csv, `${base}-files.csv`, 'text/csv;charset=utf-8')
     } finally { setBusy(false) }
   }
 

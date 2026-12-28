@@ -16,6 +16,22 @@ fn drive_root(drive: &str) -> String {
     if d.ends_with(':') { format!("{}\\", d) } else { format!("{}:", d) }
 }
 
+/// Aggregate pruned children into a single non-deletable virtual node.
+/// Uses a single separator so a drive root yields `C:\__others__` (never `C:::__others__`).
+pub(crate) fn make_virtual_node(path: &str, rest: Vec<FileNode>) -> FileNode {
+    let base = path.trim_end_matches('\\');
+    let rest_total: u64 = rest.iter().fold(0u64, |s, c| s.saturating_add(c.total));
+    let rest_files: u64 = rest.iter().fold(0u64, |s, c| s.saturating_add(c.file_count));
+    let n = rest.len();
+    let id = format!("{}\\__others__", base);
+    FileNode {
+        id: id.clone(), name: format!("Other {} items", n), path: id,
+        node_type: "virtual".into(), size: 0, total: rest_total,
+        file_count: rest_files, mtime: 0, category: FileCategory::Other,
+        children: Some(Vec::new()),
+    }
+}
+
 /// Main scan entry: try MFT direct read first, fall back to recursive traversal on failure
 pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize) -> ScanResult {
     let drive = drive_root(drive);

@@ -48,6 +48,8 @@ export default function App() {
   // Cache scan results by drive: switching drives restores the cached result instantly; unscanned drives show the initial state
   const resultCache = useRef<Record<string, ScanResult>>({})
   const [scanning, setScanning] = useState(false)
+  const scanningRef = useRef(false)
+  scanningRef.current = scanning
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
 
@@ -72,6 +74,8 @@ export default function App() {
   const [diff, setDiff] = useState<{ label: string; entries: DiffEntry[] } | null>(null)
   const [compareBase, setCompareBase] = useState<string | null>(null)
   const [cleanupItems, setCleanupItems] = useState<CleanupItem[]>([])
+  const cleanupPathsRef = useRef<Set<string>>(new Set())
+  cleanupPathsRef.current = new Set(cleanupItems.map((i) => i.path))
   const [showCleanup, setShowCleanup] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [showTrend, setShowTrend] = useState(false)
@@ -152,7 +156,7 @@ export default function App() {
 
   const doScan = useCallback(async (targetDrive?: string) => {
     const d = targetDrive || drive
-    if (!d || scanning) return
+    if (!d || scanningRef.current) return
     // Keep the selected drive and the scan result in sync when an explicit target drive is passed.
     if (d !== driveRef.current) { driveRef.current = d; setDrive(d) }
 
@@ -348,10 +352,16 @@ export default function App() {
   // Virtual "Other N items" nodes represent aggregated children and are never deletable.
   const RISK_BATCH = 200
   const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string; nodeType?: FileNode['type'] }[]) => {
-    const fresh = items.filter((n) =>
-      n.nodeType !== 'virtual' && !n.path.includes('__others__') && !cleanupItems.some((i) => i.path === n.path))
-    if (fresh.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
-    const added: CleanupItem[] = fresh.map((n) => ({ path: n.path, name: n.name, size: n.size, category: n.category, risk: 'checking' }))
+    const candidates = items.filter((n) => n.nodeType !== 'virtual' && !n.path.includes('__others__'))
+    if (candidates.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
+    // Synchronous dedupe via a ref keeps rapid successive adds race-free.
+    const added: CleanupItem[] = []
+    for (const n of candidates) {
+      if (cleanupPathsRef.current.has(n.path)) continue
+      cleanupPathsRef.current.add(n.path)
+      added.push({ path: n.path, name: n.name, size: n.size, category: n.category, risk: 'checking' })
+    }
+    if (added.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
     setCleanupItems((prev) => [...prev, ...added])
     setShowCleanup(true)
     // One IPC per batch and one state update per batch: avoids O(n^2) renders on large lists.
@@ -365,7 +375,7 @@ export default function App() {
         setCleanupItems((prev) => prev.map((it) => patch.has(it.path) ? { ...it, risk: patch.get(it.path)! } : it))
       }
     })()
-  }, [cleanupItems, notify, t])
+  }, [notify, t])
 
   const addCleanup = useCallback((nodes: FileNode[]) => {
     addCleanupItems(nodes.filter((n) => n.type !== 'virtual')
@@ -675,7 +685,8 @@ export default function App() {
       )}
 
       {showGovernance && result && (
-        <GovernancePanel result={result} onClose={() => setShowGovernance(false)}
+        <GovernancePanel result={result} index={searchIndex || undefined}
+          onClose={() => setShowGovernance(false)}
           onLocate={locate} onCleanupPaths={addCleanupByPath} />
       )}
 

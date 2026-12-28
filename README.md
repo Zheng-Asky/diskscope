@@ -66,8 +66,10 @@ npm run tauri:dev
 # 4. Production build (outputs src-tauri/target/release/diskscope.exe)
 npm run tauri:build
 
-# 5. Search engine regression tests (91 assertions)
-npm run test:search
+# 5. Regression tests (91 search assertions + shared policy / cleanup risk / report checks)
+npm test
+# Rust engine unit tests (11 tests)
+cd src-tauri && cargo test --lib
 ```
 
 > Want to try the UI in a browser? Run `npm run dev:server` + `npm run dev` (Node scan prototype; demo mode never deletes real files).  
@@ -119,7 +121,10 @@ The search panel validates syntax live: on error it shows a clear message and st
 │  engine/walker.rs standard-privilege recursive fallback      │
 │  commands.rs      scan / snapshots / diff / cleanup / hash   │
 │  cleanup.rs       Recycle Bin deletion + path whitelist      │
+│  policy.rs        shared/policy.json loader (single source)   │
 └──────────────────────────────────────────────────────────────┘
+                           │ shared/policy.json
+        (cleanup protection, scan exclusions, category rules shared by Rust/TS/Node)
 ```
 
 ---
@@ -157,7 +162,7 @@ git fork https://github.com/Zheng-Asky/diskscope
 git clone https://github.com/<your-username>/diskscope.git
 cd diskscope/disk-scope && npm install
 git checkout -b feat/your-idea
-# edit code → npm run test:search → npm run build
+# edit code → npm test → npm run build
 git commit -m "feat: short description"
 git push origin feat/your-idea
 ```

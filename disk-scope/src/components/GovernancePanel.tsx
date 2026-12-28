@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FileNode, ScanResult, HashResult } from '../types'
 import { formatBytes, formatDate } from '../types'
 import { collectTempFiles, collectBigFiles, duplicateCleanupPaths } from '../governance'
-import { buildIndex } from '../search'
+import { buildIndex, type SearchIndex } from '../search'
 import { api } from '../api'
 import { useI18n } from '../i18n'
 
@@ -13,12 +13,13 @@ type Tab = 'dup' | 'big' | 'temp'
 
 interface Props {
   result: ScanResult
+  index?: SearchIndex
   onClose: () => void
   onLocate: (n: FileNode) => void
   onCleanupPaths: (paths: string[], bytes: number) => void
 }
 
-export default function GovernancePanel({ result, onClose, onLocate, onCleanupPaths }: Props) {
+export default function GovernancePanel({ result, index, onClose, onLocate, onCleanupPaths }: Props) {
   const { t } = useI18n()
   const [tab, setTab] = useState<Tab>('dup')
   const [keep, setKeep] = useState<Record<string, string>>({})
@@ -63,13 +64,13 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
   const tempBytes = temps.reduce((s, x) => s + x.node.total, 0)
   const bigBytes = big.reduce((s, f) => s + f.size, 0)
 
-  // Reuse the prebuilt search index for O(1) path lookup instead of walking the tree on every click
+  // Reuse the prebuilt search index for O(1) path lookup instead of rebuilding it on open
   const nodeMap = useMemo(() => {
     const m = new Map<string, FileNode>()
     m.set(result.root.path.toLowerCase(), result.root)
-    for (const e of buildIndex(result.root).entries) m.set(e.lowerPath, e.node)
+    for (const e of (index || buildIndex(result.root)).entries) m.set(e.lowerPath, e.node)
     return m
-  }, [result])
+  }, [result, index])
 
   const locatePath = (path: string) => {
     const node = nodeMap.get(path.toLowerCase())

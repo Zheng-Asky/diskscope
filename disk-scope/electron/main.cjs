@@ -39,9 +39,13 @@ function createWindow() {
   const devUrl = process.env.DISKSCOPE_URL || 'http://127.0.0.1:5173'
   win.loadURL(devUrl)
 
-  // Restrict in-window navigation to the local dev origin
+  // Restrict in-window navigation to the exact local origin (prefix checks can be bypassed)
+  let allowedOrigin = ''
+  try { allowedOrigin = new URL(devUrl).origin } catch (_) { /* fall through: deny all */ }
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(devUrl)) e.preventDefault()
+    let origin = ''
+    try { origin = new URL(url).origin } catch (_) { /* malformed URL */ }
+    if (!allowedOrigin || origin !== allowedOrigin) e.preventDefault()
   })
 
   win.webContents.setWindowOpenHandler(({ url }) => {

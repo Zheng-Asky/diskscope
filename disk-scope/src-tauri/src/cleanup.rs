@@ -219,7 +219,7 @@ fn dir_size(path: &Path) -> u64 {
                 let p = e.path();
                 if let Ok(m) = std::fs::symlink_metadata(&p) {
                     if (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 { continue }
-                    total += if m.is_dir() { walk(&p, depth + 1, seen) } else { m.len() };
+                    total = total.saturating_add(if m.is_dir() { walk(&p, depth + 1, seen) } else { m.len() });
                 }
             }
         }

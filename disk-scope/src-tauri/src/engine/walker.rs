@@ -25,6 +25,62 @@ pub struct Ctx {
     pub(crate) by_size: HashMap<u64, Vec<(String, String)>>,
 }
 
+/// Record one file's contribution to volume-wide statistics, top files, and duplicate candidates.
+fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, ctx: &mut Ctx) {
+    let fpath = full.to_string_lossy().into_owned();
+    let ext = full.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let cat = FileCategory::from_ext(&ext);
+    ctx.file_count += 1;
+    ctx.total_bytes = ctx.total_bytes.saturating_add(size);
+    let s = ctx.type_stats.entry(cat).or_insert((0, 0));
+    s.0 = s.0.saturating_add(size);
+    s.1 += 1;
+    if size >= 50 * 1024 * 1024 {
+        ctx.top_files.push(TopFile { path: fpath.clone(), name: fname.into(), size, category: cat, mtime });
+    }
+    if size >= 1024 * 1024 {
+        ctx.by_size.entry(size).or_default().push((fname.into(), fpath));
+    }
+}
+
+/// Sum a subtree beyond max_depth without materializing FileNode children, so volume totals,
+/// category stats, largest files, and duplicate candidates stay accurate.
+fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u64, u64, u64) {
+    if depth > 64 || ctx.nodes >= max_files { ctx.truncated = true; return (0, 0, 0) }
+    let entries = match fs::read_dir(dir) { Ok(e) => e, Err(_) => return (0, 0, 0) };
+    let mut total = 0u64;
+    let mut files = 0u64;
+    let mut mtime = 0u64;
+    for entry in entries.flatten() {
+        if ctx.nodes >= max_files { ctx.truncated = true; break }
+        let fname = entry.file_name().to_string_lossy().into_owned();
+        let lower = fname.to_lowercase();
+        if is_excluded(&lower) { continue }
+        let full = entry.path();
+        ctx.nodes += 1;
+        let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
+        if ft.is_dir() {
+            let (t, f, m) = walk_bounded(&full, depth + 1, ctx, max_files);
+            total = total.saturating_add(t);
+            files = files.saturating_add(f);
+            mtime = mtime.max(m);
+        } else if ft.is_file() {
+            let meta = match entry.metadata() { Ok(m) => m, Err(_) => continue };
+            let size = meta.len();
+            let mt = meta.modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            record_file(&full, &fname, size, mt, ctx);
+            total = total.saturating_add(size);
+            files += 1;
+            mtime = mtime.max(mt);
+        }
+    }
+    (total, files, mtime)
+}
+
 fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: usize) -> Option<FileNode> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
@@ -55,10 +111,17 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
 
         let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
         if ft.is_dir() {
-            if depth + 1 > max_depth { ctx.truncated = true; continue }
+            if depth + 1 > max_depth {
+                ctx.truncated = true;
+                let (t, f, m) = walk_bounded(&full, depth + 1, ctx, max_files);
+                node.total = node.total.saturating_add(t);
+                node.file_count = node.file_count.saturating_add(f);
+                node.mtime = node.mtime.max(m);
+                continue
+            }
             if let Some(child) = walk(&full, depth + 1, ctx, max_depth, max_files) {
-                node.total += child.total;
-                node.file_count += child.file_count;
+                node.total = node.total.saturating_add(child.total);
+                node.file_count = node.file_count.saturating_add(child.file_count);
                 node.mtime = node.mtime.max(child.mtime);
                 node.children.as_mut().unwrap().push(child);
             }
@@ -73,7 +136,7 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
             let fpath = full.to_string_lossy().into_owned();
-            node.total += size;
+            node.total = node.total.saturating_add(size);
             node.file_count += 1;
             node.mtime = node.mtime.max(mtime);
             node.children.as_mut().unwrap().push(FileNode {
@@ -81,21 +144,7 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
                 node_type: "file".into(), size, total: size, file_count: 1,
                 mtime, category: cat, children: None,
             });
-            ctx.file_count += 1;
-            ctx.total_bytes += size;
-
-            let s = ctx.type_stats.entry(cat).or_insert((0, 0));
-            s.0 += size; s.1 += 1;
-
-            if size >= 50 * 1024 * 1024 {
-                ctx.top_files.push(TopFile {
-                    path: fpath.clone(), name: fname.clone(), size,
-                    category: cat, mtime,
-                });
-            }
-            if size >= 1024 * 1024 {
-                ctx.by_size.entry(size).or_default().push((fname, fpath));
-            }
+            record_file(&full, &fname, size, mtime, ctx);
         }
     }
     Some(node)
@@ -107,14 +156,7 @@ fn prune(node: &mut FileNode, max_children: usize) {
         kids.sort_by(|a, b| b.total.cmp(&a.total));
         if kids.len() > max_children {
             let rest: Vec<FileNode> = kids.split_off(max_children);
-            let total: u64 = rest.iter().map(|c| c.total).sum();
-            let fc: u64 = rest.iter().map(|c| c.file_count).sum();
-            let n = rest.len();
-            kids.push(FileNode {
-                id: format!("{}::__others__", node.path), name: format!("Other {} items", n),
-                path: format!("{}::__others__", node.path), node_type: "virtual".into(), size: 0, total,
-                file_count: fc, mtime: 0, category: FileCategory::Other, children: Some(Vec::new()),
-            });
+            kids.push(super::make_virtual_node(&node.path, rest));
         }
         for c in kids.iter_mut() { prune(c, max_children) }
     }

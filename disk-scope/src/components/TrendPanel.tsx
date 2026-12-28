@@ -76,12 +76,13 @@ export default function TrendPanel({ snapshots, drive, onClose, onLoad }: Props)
   // Fastest-growing directory (latest vs earliest snapshot, comparing total by path)
   const topGrowth = useMemo(() => {
     if (points.length < 2) return []
-    const flatten = (root: FileNode): Map<string, number> => {
-      const m = new Map<string, number>()
+    const flatten = (root: FileNode): Map<string, { path: string; total: number }> => {
+      const m = new Map<string, { path: string; total: number }>()
       const stack: { node: FileNode; depth: number }[] = [{ node: root, depth: 0 }]
       while (stack.length) {
         const { node, depth } = stack.pop()!
-        m.set(node.path, node.total)
+        // Only real directories: virtual "Other N items" nodes have fabricated paths.
+        if (node.type === 'dir') m.set(node.path.toLowerCase(), { path: node.path, total: node.total })
         if (node.children && depth < 64) {
           for (const c of node.children) stack.push({ node: c, depth: depth + 1 })
         }
@@ -91,9 +92,9 @@ export default function TrendPanel({ snapshots, drive, onClose, onLoad }: Props)
     const first = flatten(points[0].snap.result.root)
     const last = flatten(points[points.length - 1].snap.result.root)
     const rows: { path: string; delta: number }[] = []
-    for (const [p, v] of last) {
-      const d = v - (first.get(p) || 0)
-      if (d > 0) rows.push({ path: p, delta: d })
+    for (const [key, v] of last) {
+      const d = v.total - (first.get(key)?.total || 0)
+      if (d > 0) rows.push({ path: v.path, delta: d })
     }
     return rows.sort((a, b) => b.delta - a.delta).slice(0, 8)
   }, [points])

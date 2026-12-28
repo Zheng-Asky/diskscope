@@ -246,6 +246,22 @@ mod tests {
         assert_eq!(names, vec!["", "Work", "report.docx"]);
     }
 
+    /// Virtual aggregation nodes under a drive root must not carry a double separator.
+    #[test]
+    fn test_virtual_node_path_normalization() {
+        use crate::models::FileCategory;
+        let dummy = FileNode {
+            id: "C:\\a.txt".into(), name: "a.txt".into(), path: "C:\\a.txt".into(),
+            node_type: "file".into(), size: 10, total: 10, file_count: 1, mtime: 0,
+            category: FileCategory::Other, children: None,
+        };
+        let v = crate::engine::make_virtual_node("C:\\", vec![dummy.clone(), dummy]);
+        assert_eq!(v.path, r"C:\__others__");
+        assert_eq!(v.id, v.path);
+        assert_eq!(v.node_type, "virtual");
+        assert_eq!(v.total, 20);
+    }
+
     /// 2nd-round H3 regression: hash reads are bounded to authorized scanned drives
     /// and pass the cleanup safety boundary.
     #[test]

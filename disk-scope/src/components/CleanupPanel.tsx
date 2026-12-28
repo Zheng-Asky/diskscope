@@ -36,6 +36,7 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
   const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
   const execute = async () => {
+    if (executing || safeItems.length === 0) return
     setExecuting(true)
     setExecError('')
     try {

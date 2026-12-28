@@ -30,7 +30,7 @@ export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
 cd disk-scope
 npm install
 npm run tauri:dev        # desktop dev mode
-npm run test:search      # search regression tests (91 assertions)
+npm test                 # search (91 assertions) + shared policy / risk tests
 npm run build            # tsc -b + vite build
 npm run tauri:build      # production exe
 ```
@@ -52,8 +52,10 @@ disk-scope/
 │   ├── engine/walker.rs      standard-privilege recursive fallback
 │   ├── commands.rs           Tauri command contract
 │   ├── cleanup.rs            Recycle Bin cleanup + path whitelist
+│   ├── policy.rs             shared/policy.json loader
 │   └── ...
-└── tests/search.test.mjs search regression tests
+├── shared/policy.json    single source of truth for protection, exclusions & categories
+└── tests/                search + shared-policy regression tests
 ```
 
 **Important contract**: `FileNode` / `ScanResult` / `Snapshot` in `src/types.ts` are shared between frontend and backends. Changing a field requires updating Rust `src-tauri/src/models.rs` and Node `server/scan-engine.cjs`, while keeping existing snapshots loadable.
@@ -64,7 +66,7 @@ disk-scope/
 2. Use Conventional Commits: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`.
 3. Before opening a PR, verify:
    ```bash
-   npm run test:search && npm run build
+   npm test && npm run build
    ```
    For Rust changes also run `cd src-tauri && cargo build --release`.
 4. In the PR description include: **motivation / changes / how to verify / screenshots (for UI changes)** and reference related issues (`Closes #12`).

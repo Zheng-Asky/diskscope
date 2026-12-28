@@ -315,21 +315,6 @@ pub(crate) fn prune_excluded(entries: Vec<MftEntry>) -> Vec<MftEntry> {
     entries.into_iter().filter(|e| !excluded.contains(&e.file_ref)).collect()
 }
 
-/// Aggregate pruned children into a single non-deletable virtual node.
-fn make_virtual_node(path: &str, rest: Vec<FileNode>) -> FileNode {
-    let rest_total: u64 = rest.iter().map(|c| c.total).sum();
-    let rest_files: u64 = rest.iter().map(|c| c.file_count).sum();
-    let n = rest.len();
-    FileNode {
-        id: format!("{}::__others__", path),
-        name: format!("Other {} items", n),
-        path: format!("{}::__others__", path),
-        node_type: "virtual".into(), size: 0, total: rest_total,
-        file_count: rest_files, mtime: 0, category: FileCategory::Other,
-        children: Some(Vec::new()),
-    }
-}
-
 /// Build duplicate pre-filter groups from size + name buckets.
 fn collect_duplicates(by_size: &HashMap<u64, Vec<(String, String)>>) -> Vec<DuplicateGroup> {
     let mut dups = Vec::new();
@@ -388,7 +373,7 @@ fn build_tree(
                 if !e.is_dir && e.size >= 1024 * 1024 {
                     by_size.entry(e.size).or_default().push((e.name.clone(), path.clone()));
                 }
-                total += e.size;
+                total = total.saturating_add(e.size);
                 file_count += if e.is_dir { 0 } else { 1 };
                 kids.push(FileNode {
                     id: path.clone(), name: e.name.clone(), path,
@@ -401,7 +386,7 @@ fn build_tree(
             kids.sort_by(|a, b| b.total.cmp(&a.total));
             if kids.len() > max_children {
                 let rest = kids.split_off(max_children);
-                kids.push(make_virtual_node(drive, rest));
+                kids.push(super::make_virtual_node(drive, rest));
             }
             top.sort_by(|a, b| b.size.cmp(&a.size));
             top.truncate(100);
@@ -447,9 +432,15 @@ fn build_tree(
             *files_kept += 1;
         }
         let path = if parent_path.is_empty() {
-            format!("{}\\{}", drive_root.trim_end_matches('\\'), e.name)
+            let base = drive_root.trim_end_matches('\\');
+            // Root record is typically named "" or "."; avoid C:\\ or C:\.\ paths.
+            if e.name.is_empty() || e.name == "." {
+                format!("{}\\", base)
+            } else {
+                format!("{}\\{}", base, e.name)
+            }
         } else {
-            format!("{}\\{}", parent_path, e.name)
+            format!("{}\\{}", parent_path.trim_end_matches('\\'), e.name)
         };
         let ext = std::path::Path::new(&e.name).extension()
             .map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
@@ -457,7 +448,7 @@ fn build_tree(
 
         let mut kids = Vec::new();
         let mut total = e.size;
-        let mut file_count = if e.is_dir { 0 } else { 1 };
+        let mut file_count = if e.is_dir { 0u64 } else { 1 };
         if !e.is_dir && e.size >= 50 * 1024 * 1024 {
             top.push(TopFile { path: path.clone(), name: e.name.clone(), size: e.size, category: cat, mtime: e.mtime });
         }
@@ -468,15 +459,32 @@ fn build_tree(
         if let Some(idxs) = children.get(&e.file_ref) {
             if depth >= max_depth || depth >= MAX_TREE_DEPTH {
                 *truncated = true;
-                // Still include descendant sizes in totals without expanding nodes.
-                let mut stack = idxs.clone();
-                let mut seen = visited.clone();
-                while let Some(ci) = stack.pop() {
+                // Include descendant sizes, large files, and duplicate candidates without expanding nodes.
+                let mut stack: Vec<(usize, String)> = idxs.iter().map(|&ci| (ci, path.clone())).collect();
+                let mut seen = HashSet::new();
+                seen.insert(idx);
+                while let Some((ci, parent)) = stack.pop() {
                     if !seen.insert(ci) { continue }
                     let c = &entries[ci];
-                    total += c.size;
-                    file_count += if c.is_dir { 0 } else { 1 };
-                    if let Some(grand) = children.get(&c.file_ref) { stack.extend(grand.iter().copied()) }
+                    let cpath = format!("{}\\{}", parent.trim_end_matches('\\'), c.name);
+                    total = total.saturating_add(c.size);
+                    if !c.is_dir {
+                        file_count += 1;
+                        if c.size >= 50 * 1024 * 1024 {
+                            let ext = std::path::Path::new(&c.name).extension()
+                                .map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+                            top.push(TopFile {
+                                path: cpath.clone(), name: c.name.clone(), size: c.size,
+                                category: FileCategory::from_ext(&ext), mtime: c.mtime,
+                            });
+                        }
+                        if c.size >= 1024 * 1024 {
+                            by_size.entry(c.size).or_default().push((c.name.clone(), cpath.clone()));
+                        }
+                    }
+                    if let Some(grand) = children.get(&c.file_ref) {
+                        stack.extend(grand.iter().map(|&g| (g, cpath.clone())));
+                    }
                 }
             } else {
                 for &ci in idxs {
@@ -484,15 +492,15 @@ fn build_tree(
                     if let Some(child) = build(ci, entries, children, &path, drive_root, depth + 1,
                         max_depth, max_children, max_files, visited, top, by_size, truncated, files_kept)
                     {
-                        total += child.total;
-                        file_count += child.file_count;
+                        total = total.saturating_add(child.total);
+                        file_count = file_count.saturating_add(child.file_count);
                         kids.push(child);
                     }
                 }
                 if kids.len() > max_children {
                     kids.sort_by(|a, b| b.total.cmp(&a.total));
                     let rest: Vec<FileNode> = kids.split_off(max_children);
-                    kids.push(make_virtual_node(&path, rest));
+                    kids.push(super::make_virtual_node(&path, rest));
                     *truncated = true;
                 } else {
                     kids.sort_by(|a, b| b.total.cmp(&a.total));
@@ -538,4 +546,52 @@ pub fn scan_mft(drive: &str, max_files: usize, max_depth: usize, max_children: u
         root, top_files, duplicate_groups, file_count, dir_count,
         duration_ms, truncated: tree_truncated, engine_label: label,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Depth-truncated descendants must still contribute to totals, top files, and duplicate groups.
+    #[test]
+    fn test_depth_truncation_keeps_stats_and_duplicates() {
+        let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
+            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0,
+        };
+        let big = 60 * 1024 * 1024;
+        let entries = vec![
+            e(5, 5, "", true, 0),
+            e(100, 5, "Deep", true, 0),
+            e(101, 100, "big.bin", false, big),
+            e(102, 100, "big.bin", false, big),
+        ];
+        let (root, top, dups, file_count, _, truncated) =
+            build_tree(entries, "C:", 1, 150, 1000);
+        assert!(truncated);
+        assert_eq!(root.total, big * 2);
+        assert_eq!(file_count, 2);
+        assert_eq!(top.len(), 2);
+        assert!(top.iter().all(|f| f.path == r"C:\Deep\big.bin"));
+        assert_eq!(dups.len(), 1);
+        assert_eq!(dups[0].files.len(), 2);
+    }
+
+    /// The NTFS root record is named "" or "."; generated paths must stay canonical (C:\Dir\File).
+    #[test]
+    fn test_root_path_has_no_double_separator() {
+        for root_name in ["", "."] {
+            let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
+                file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0,
+            };
+            let entries = vec![
+                e(5, 5, root_name, true, 0),
+                e(100, 5, "Work", true, 0),
+                e(101, 100, "a.txt", false, 123),
+            ];
+            let (root, _, _, _, _, _) = build_tree(entries, "C:", 7, 150, 1000);
+            assert_eq!(root.path, r"C:\");
+            assert_eq!(root.children.as_ref().unwrap()[0].path, r"C:\Work");
+            assert_eq!(root.children.as_ref().unwrap()[0].children.as_ref().unwrap()[0].path, r"C:\Work\a.txt");
+        }
+    }
 }

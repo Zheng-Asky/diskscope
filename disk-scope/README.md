@@ -15,7 +15,7 @@ This directory holds the **application project**: React 18 + TypeScript + Vite f
 npm install
 npm run tauri:dev        # Tauri desktop dev (no UAC on launch)
 npm run tauri:build      # production exe -> src-tauri/target/release/diskscope.exe
-npm run test:search      # Everything-style search regression tests (91 assertions)
+npm test                 # search (91 assertions) + shared policy / risk / report tests
 npm run build            # tsc -b && vite build
 npm run dev:server       # Node scan service (browser mode, terminal 1)
 npm run dev              # Vite frontend (browser mode, terminal 2, http://127.0.0.1:5173)
@@ -36,6 +36,7 @@ src/                     React frontend
 ├── App.tsx              global state and module coordination
 └── components/          three views, search, cleanup, reports, snapshots, etc.
 src-tauri/src/           Rust core (MFT direct read, fallback traversal, cleanup, hash, report, schedule)
+shared/policy.json       Single source of truth for cleanup protection, exclusions & categories
 server/                  Node scan prototype and local snapshots (snapshots/ is gitignored)
 electron/                Electron desktop shell prototype
 tests/                   search regression tests

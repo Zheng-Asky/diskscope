@@ -138,8 +138,6 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .treemap-wrap { width: 100%; height: 100%; }
 .treemap-svg { display: block; }
 .tm-cell { cursor: pointer; }
-.tm-rect { fill-opacity: .82; transition: fill-opacity .12s; }
-.tm-cell:hover .tm-rect { fill-opacity: 1; }
 .tm-active { fill-opacity: 1; }
 .tm-outline { fill: none; stroke: #fff; stroke-width: 2; stroke-opacity: .9; }
 .tm-label { fill: #fff; font-size: 12px; font-weight: 600; paint-order: stroke; stroke: rgba(0,0,0,.35); stroke-width: 2px; }
@@ -150,7 +148,7 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .block-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .block-card {
   position: relative; display: flex; flex-direction: column; gap: 3px;
-  background: var(--panel); border: 0.5px solid var(--border); border-radius: var(--border-radius-md);
+  background: var(--panel); border: 0.5px solid var(--border); border-radius: var(--radius);
   padding: 12px 12px 10px; text-align: left; overflow: hidden; min-height: 92px;
   transition: .15s;
 }
@@ -333,7 +331,7 @@ kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 4px
 .confirm-title { font-weight: 600; color: var(--danger); margin-bottom: 4px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .cleanup-summary-box { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0; }
-.cs-stat { background: var(--muted); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.cs-stat { background: var(--panel); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .cs-stat span { font-size: 11px; color: var(--muted); }
 .cs-stat b { font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .cs-stat b.ok { color: var(--s7); }
@@ -349,7 +347,7 @@ kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 4px
 .report-head { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .report-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .report-actions .btn { flex: none; width: auto; white-space: nowrap; }
-.report-tip { font-size: 11px; color: var(--muted); padding: 8px 18px; background: var(--muted); }
+.report-tip { font-size: 11px; color: var(--muted); padding: 8px 18px; background: var(--panel); }
 .report-frame { flex: 1; border: none; width: 100%; background: #fff; }
 .status-admin { color: var(--s7); }
 .status-normal { color: var(--warning); }

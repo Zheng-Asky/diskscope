@@ -7,7 +7,7 @@ use crate::models::DuplicateGroup;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, BufReader};
+use std::io::Read;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,14 +17,13 @@ pub struct HashResult {
     pub failed: usize,
 }
 
-/// Streaming SHA-256
+/// Streaming SHA-256 with a heap-allocated 1 MiB buffer (avoids 1 MiB stack frames on worker threads).
 fn file_sha256(path: &str) -> Result<String, String> {
-    let file = File::open(path).map_err(|e| format!("Open failed: {}", e))?;
-    let mut reader = BufReader::with_capacity(1024 * 1024, file);
+    let mut file = File::open(path).map_err(|e| format!("Open failed: {}", e))?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 1024 * 1024];
+    let mut buf = vec![0u8; 1024 * 1024];
     loop {
-        let n = reader.read(&mut buf).map_err(|e| format!("Read failed: {}", e))?;
+        let n = file.read(&mut buf).map_err(|e| format!("Read failed: {}", e))?;
         if n == 0 { break }
         hasher.update(&buf[..n]);
     }

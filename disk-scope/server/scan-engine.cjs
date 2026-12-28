@@ -183,10 +183,11 @@ function prune(node, maxChildren) {
   if (node.children.length > maxChildren) {
     const kept = node.children.slice(0, maxChildren)
     const rest = node.children.slice(maxChildren)
+    const base = node.path.replace(/\\+$/, '')
     kept.push({
-      id: `${node.path}::__others__`,
+      id: `${base}\\__others__`,
       name: `Other ${rest.length} items`,
-      path: `${node.path}::__others__`,
+      path: `${base}\\__others__`,
       type: 'virtual',
       size: 0,
       total: rest.reduce((s, c) => s + c.total, 0),
