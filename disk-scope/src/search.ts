@@ -3,7 +3,7 @@
 
 import type { FileNode, FileCategory } from './types'
 import {
-  compileEverythingQuery, makeIndexEntry,
+  compileEverythingQuery, makeIndexEntry, pathDepth,
   type CompiledQuery, type IndexEntry,
 } from './everything-query'
 import { t, type MessageKey } from './i18n'
@@ -70,7 +70,8 @@ export function buildIndex(root: FileNode): SearchIndex {
   const stack: FileNode[] = root.children ? [...root.children] : []
   while (stack.length) {
     const n = stack.pop()!
-    entries.push({ node: n, lowerName: n.name.toLowerCase(), lowerPath: n.path.toLowerCase() })
+    const lowerPath = n.path.toLowerCase()
+    entries.push({ node: n, lowerName: n.name.toLowerCase(), lowerPath, depth: pathDepth(lowerPath) })
     if (n.children) for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i])
   }
   entries.sort((a, b) => b.node.total - a.node.total)
@@ -114,31 +115,41 @@ export function compileCriteria(c: SearchCriteria): {
       if (c.modifiedAfter && n.mtime < c.modifiedAfter) return false
       if (c.modifiedBefore && n.mtime > c.modifiedBefore) return false
       if (error) return false
-      if (compiled) return compiled.test(e)
-      if (q) {
-        const fallback = q.toLowerCase()
-        return e.lowerName.includes(fallback) || (c.searchPath && e.lowerPath.includes(fallback))
-      }
-      return true
+      return compiled ? compiled.test(e) : true
     },
   }
 }
 
-/** Search the index: return top limit hits sorted by size descending, plus exact match count and syntax error */
-export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit = 500): SearchOutcome {
+export interface SearchOptions {
+  /** Sort the full match set before taking Top N (default: size descending, index is already sorted) */
+  sort?: 'size' | 'name' | 'mtime'
+  /** Restrict the search to a directory subtree (path of the current directory, '' = whole volume) */
+  scopePath?: string
+}
+
+/** Search the index: return globally sorted top hits plus exact match count and syntax error */
+export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit = 500, opts: SearchOptions = {}): SearchOutcome {
   if (!hasCriteria(c)) return { hits: [], totalMatches: 0, truncated: false, error: null, elapsed: 0 }
   const t0 = performance.now()
   const { test, limit: queryLimit, error } = compileCriteria(c)
   const max = Math.max(1, Math.min(queryLimit || limit, 5000))
-  const hits: SearchHit[] = []
-  let totalMatches = 0
+  const scope = (opts.scopePath || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+  const prefix = scope ? scope + '\\' : ''
+  const locale = typeof navigator !== 'undefined' ? navigator.language : 'en'
+  const matched: IndexEntry[] = []
+
   if (!error) {
     for (const e of index.entries) {
+      if (prefix && !(e.lowerPath.startsWith(prefix) || e.lowerPath === scope)) continue
       if (!test(e)) continue
-      totalMatches++
-      if (hits.length < max) hits.push({ node: e.node, path: e.node.path })
+      matched.push(e)
     }
+    // Apply sort to the entire match set, not just the first 500 entries
+    if (opts.sort === 'name') matched.sort((a, b) => a.node.name.localeCompare(b.node.name, locale))
+    else if (opts.sort === 'mtime') matched.sort((a, b) => b.node.mtime - a.node.mtime || b.node.total - a.node.total)
   }
+  const totalMatches = matched.length
+  const hits = matched.slice(0, max).map((e) => ({ node: e.node, path: e.node.path }))
   return {
     hits,
     totalMatches,

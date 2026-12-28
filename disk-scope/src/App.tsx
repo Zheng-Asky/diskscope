@@ -505,7 +505,9 @@ export default function App() {
 
           {showSearch && result && (
             <SearchPanel root={result.root} index={searchIndex || undefined} criteria={criteria}
-              onCriteriaChange={setCriteria} onLocate={locate} onClose={() => setShowSearch(false)} />
+              onCriteriaChange={setCriteria} onLocate={locate} onDrill={drill}
+              onCleanup={(n) => addCleanup([n])} scopePath={current?.path}
+              onClose={() => setShowSearch(false)} />
           )}
 
           <div className="view-tabs">

@@ -136,6 +136,32 @@ check('count: limits result count', S.searchIndex(index, c('', { filesOnly: true
   S.searchIndex(index, c('count:3', { filesOnly: true }), 500).length === 3, true)
 check('ww: whole word (hyphen treated as word boundary)', names('ww:report'), ['Report-2026.docx', 'report.docx'])
 
+// === Calendar periods, relative ranges, depth, childcount, ext exclusions ===
+check('thismonth includes recent file', names('dm:thismonth').includes('report.docx'), true)
+check('thismonth excludes 100-day-old file', names('dm:thismonth').includes('shell32.dll'), false)
+check('thisyear includes 100-day-old file', names('dm:thisyear').includes('shell32.dll'), true)
+check('lastweek excludes 8-day-old file', names('dm:lastweek').includes('README'), false)
+check('dm:2days..7days relative range', names('dm:2days..7days').includes('IMG_0001.png'), true)
+check('dm:2days..7days excludes 1-hour file', names('dm:2days..7days').includes('report.docx'), false)
+check('depth:1 top-level entries', names('depth:1'), ['Users', 'Windows', 'pagefile.sys'])
+check('depth:3 files inside Alice', names('depth:3 file:').includes('report.docx'), true)
+check('childcount:>0 only non-empty folders', names('childcount:>0').every((x) =>
+  ['Windows', 'Users', 'Alice', 'Program Files'].includes(x)), true)
+check('ext:!png excludes png files', names('ext:!png').includes('IMG_0001.png'), false)
+check('ext:!png keeps other files', names('ext:!png').includes('report.docx'), true)
+check('ext:docx;!png combined include/exclude', names('ext:docx;!png'), ['Report-2026.docx', 'report.docx'])
+check('literal fast path agrees with regex semantics', names('report'), ['Report-2026.docx', 'report.docx'])
+check('case: literal fast path is case-sensitive', names('case:report'), ['report.docx'])
+
+// === Global sort & subtree scope ===
+const byName = S.searchIndexDetailed(index, c('size:>=0'), 500, { sort: 'name' })
+check('Global name sort ranks across the whole index', byName.hits[0].node.name, '.gitignore')
+const byMtime = S.searchIndexDetailed(index, c('size:>1mb'), 500, { sort: 'mtime' })
+check('Global mtime sort puts newest first', byMtime.hits[0].node.name, 'report.docx')
+const scoped = S.searchIndexDetailed(index, c('*.exe'), 500, { scopePath: 'c:\\Users\\Alice' })
+check('scopePath restricts matches to subtree', scoped.hits.map((h) => h.node.name), ['app.exe'])
+check('scopePath exact match count', scoped.totalMatches, 1)
+
 // === Form filters & syntax errors ===
 check('Form searchPath affects plain text only', names('report', { searchPath: true }).includes('report.docx'), true)
 check('Form files only', names('', { filesOnly: true }).includes('EmptyDir'), false)

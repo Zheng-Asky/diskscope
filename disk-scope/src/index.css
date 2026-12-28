@@ -490,4 +490,9 @@ kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 4px
 .sp-quick { flex-wrap: wrap; gap: 4px; }
 .sp-chip { font-size: 10px; padding: 2px 7px; border-radius: 4px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); }
 .sp-chip:hover { border-color: var(--accent); color: var(--accent); }
+.sp-history-row { flex-wrap: wrap; gap: 4px; }
+.sp-history-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.sp-history-chip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-history-clear { margin-left: auto; }
+.sp-copied { margin-left: auto; font-size: 11px; color: var(--accent); }
 .sp-row .btn-sm { width: auto; flex: none; white-space: nowrap; }

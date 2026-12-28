@@ -17,6 +17,10 @@ interface Props {
   criteria: SearchCriteria
   onCriteriaChange: (c: SearchCriteria) => void
   onLocate: (n: FileNode) => void
+  onDrill?: (n: FileNode) => void
+  onCleanup?: (n: FileNode) => void
+  /** Current directory path for the "current folder" search scope */
+  scopePath?: string
   onClose: () => void
 }
 
@@ -24,29 +28,54 @@ const CATS: FileCategory[] = ['video', 'image', 'document', 'archive', 'code', '
 const ROW_H = 44       // Result row height (px, includes path subtitle)
 const VIEW_H = 264     // Result viewport height
 const LIMIT = 500
-const QUICK = ['file:', 'folder:', 'path:', 'ext:png;jpg', 'size:>10mb', 'dm:7days', '*.png | *.jpg', '!tmp', '!.', '<*.png | *.jpg>']
+const HISTORY_KEY = 'diskscope.searchHistory'
+const HISTORY_MAX = 10
+const QUICK = ['file:', 'folder:', 'path:', 'ext:png;jpg', 'size:>10mb', 'dm:7days', '*.png | *.jpg', '!tmp', '!.', '<*.png | *.jpg>', 'depth:2', 'ext:!png']
 
 type SortMode = 'size' | 'name' | 'mtime'
+type ScopeMode = 'all' | 'current'
 
-export default function SearchPanel({ root, index: externalIndex, criteria, onCriteriaChange, onLocate, onClose }: Props) {
-  const { t, locale } = useI18n()
+function loadHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string').slice(0, HISTORY_MAX) : []
+  } catch { return [] }
+}
+
+export default function SearchPanel({ root, index: externalIndex, criteria, onCriteriaChange,
+  onLocate, onDrill, onCleanup, scopePath, onClose }: Props) {
+  const { t } = useI18n()
   const [minText, setMinText] = useState('')
   const [maxText, setMaxText] = useState('')
   const [textInput, setTextInput] = useState(criteria.text)
   const [sortMode, setSortMode] = useState<SortMode>('size')
+  const [scope, setScope] = useState<ScopeMode>('all')
   const [scrollTop, setScrollTop] = useState(0)
+  const [history, setHistory] = useState<string[]>(() => loadHistory())
   const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [ctx, setCtx] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [copied, setCopied] = useState(false)
   const criteriaRef = useRef(criteria)
   criteriaRef.current = criteria
   const timerRef = useRef<number | null>(null)
   const set = (patch: Partial<SearchCriteria>) => onCriteriaChange({ ...criteria, ...patch })
 
-  // Prebuilt index: reuse App's index when provided; build only once while root is unchanged
-  const ownIndex = useMemo(() => buildIndex(root), [root])
-  const index = externalIndex || ownIndex
+  // Build the index only once for the active result; avoid duplicating work when App already provides it
+  const index = useMemo(() => externalIndex || buildIndex(root), [root, externalIndex])
 
   // Validate Everything query syntax live
   const syntaxError = useMemo(() => checkQuerySyntax(textInput), [textInput])
+
+  const recordHistory = (q: string) => {
+    const v = q.trim()
+    if (!v) return
+    setHistory((prev) => {
+      const next = [v, ...prev.filter((x) => x !== v)].slice(0, HISTORY_MAX)
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+      return next
+    })
+  }
 
   // Sync the input box when criteria change externally (clear / apply saved folder)
   useEffect(() => { setTextInput(criteria.text) }, [criteria.text])
@@ -54,11 +83,15 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   const applyText = (value: string, immediate = false) => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     timerRef.current = null
-    if (immediate) onCriteriaChange({ ...criteriaRef.current, text: value })
-    else timerRef.current = window.setTimeout(() => {
+    if (immediate) {
       onCriteriaChange({ ...criteriaRef.current, text: value })
-      timerRef.current = null
-    }, 150)
+      recordHistory(value)
+    } else {
+      timerRef.current = window.setTimeout(() => {
+        onCriteriaChange({ ...criteriaRef.current, text: value })
+        timerRef.current = null
+      }, 150)
+    }
   }
 
   // Debounce text input by 150ms: avoid a full scan per keystroke; Enter applies immediately
@@ -69,34 +102,59 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textInput])
 
-  // Search + timing + syntax error + exact match count
+  // Global sort + subtree scope applied to the full match set before taking Top N
   const outcome = useMemo(() => {
     if (!hasCriteria(criteria)) return { hits: [], totalMatches: 0, truncated: false, error: null, elapsed: 0 }
-    return searchIndexDetailed(index, criteria, LIMIT)
-  }, [index, criteria])
+    return searchIndexDetailed(index, criteria, LIMIT, {
+      sort: sortMode,
+      scopePath: scope === 'current' ? scopePath : '',
+    })
+  }, [index, criteria, sortMode, scope, scopePath])
 
-  const hits = useMemo(() => {
-    if (sortMode === 'size') return outcome.hits
-    const arr = [...outcome.hits]
-    if (sortMode === 'name') arr.sort((a, b) => a.node.name.localeCompare(b.node.name, locale))
-    else arr.sort((a, b) => b.node.mtime - a.node.mtime)
-    return arr
-  }, [outcome.hits, sortMode, locale])
+  const hits = outcome.hits
 
   // Reset to the top of results when criteria change
-  useEffect(() => { setScrollTop(0) }, [criteria, sortMode])
+  useEffect(() => { setScrollTop(0) }, [criteria, sortMode, scope])
 
   // Virtual scrolling: render visible rows plus a small buffer
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 3)
   const end = Math.min(hits.length, start + Math.ceil(VIEW_H / ROW_H) + 6)
   const visible = hits.slice(start, end)
 
-  const applySize = () => set({ minSize: parseSize(minText), maxSize: parseSize(maxText) })
+  const applySize = () => {
+    set({ minSize: parseSize(minText), maxSize: parseSize(maxText) })
+    if (textInput.trim()) recordHistory(textInput)
+  }
+
+  const onChip = (q: string, shift: boolean) => {
+    if (shift) {
+      setTextInput((prev) => (prev ? prev + ' ' + q : q))
+      return
+    }
+    // Toggle a chip off if already present; otherwise replace the query to avoid unbounded accumulation
+    const parts = textInput.trim().split(/\s+/)
+    if (parts.includes(q)) {
+      setTextInput(parts.filter((p) => p !== q).join(' '))
+    } else {
+      setTextInput(q)
+      recordHistory(q)
+    }
+  }
+
+  const copyPath = async (node: FileNode) => {
+    setCtx(null)
+    try {
+      await navigator.clipboard.writeText(node.path)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch { /* clipboard unavailable in this context */ }
+  }
 
   return (
     <div className="search-panel" onMouseLeave={() => setHover(null)}>
       <div className="sp-head">
         <span className="sp-title">{t('search.title')}</span>
+        {copied && <span className="sp-copied">{t('search.copied')}</span>}
         <button className="btn-icon" onClick={onClose}>×</button>
       </div>
 
@@ -117,15 +175,35 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
         <div className="sp-row sp-quick">
           {QUICK.map((q) => (
             <button key={q} className="sp-chip"
-              onClick={() => setTextInput((t0) => (t0 ? t0 + ' ' + q : q))}>{q}</button>
+              onClick={(e) => onChip(q, e.shiftKey)}>{q}</button>
           ))}
         </div>
+
+        {history.length > 0 && (
+          <div className="sp-row sp-history-row">
+            <span className="sp-history-label">{t('search.history')}</span>
+            {history.slice(0, 6).map((q) => (
+              <button key={q} className="sp-chip sp-history-chip" title={q}
+                onClick={() => { setTextInput(q); applyText(q, true) }}>{q}</button>
+            ))}
+            <button className="sp-chip sp-history-clear" onClick={() => {
+              setHistory([])
+              try { localStorage.removeItem(HISTORY_KEY) } catch { /* ignore */ }
+            }}>{t('search.clearHistory')}</button>
+          </div>
+        )}
 
         <div className="sp-row">
           <label className="sp-check"><input type="checkbox" checked={criteria.searchPath}
             onChange={(e) => set({ searchPath: e.target.checked })} />{t('search.searchPath')}</label>
           <span className="sp-hint" style={{ padding: 0 }}>{t('search.pathHint')}</span>
           <span className="crumb-spacer" />
+          <label className="sp-date">{t('search.scope')}
+            <select className="sp-select sp-sort" value={scope} onChange={(e) => setScope(e.target.value as ScopeMode)}>
+              <option value="all">{t('search.scopeAll')}</option>
+              <option value="current" disabled={!scopePath}>{t('search.scopeCurrent')}</option>
+            </select>
+          </label>
           <label className="sp-date">{t('search.sort')}
             <select className="sp-select sp-sort" value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)}>
               <option value="size">{t('search.sortSize')}</option>
@@ -185,6 +263,8 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
               return (
                 <button key={h.node.id} className="sp-result" style={{ position: 'absolute', top: (start + i) * ROW_H, left: 0, right: 0, height: ROW_H }}
                   onClick={() => onLocate(h.node)}
+                  onDoubleClick={() => onDrill?.(h.node)}
+                  onContextMenu={(e) => { e.preventDefault(); setCtx({ node: h.node, x: e.clientX, y: e.clientY }) }}
                   onMouseEnter={(e) => setHover({ node: h.node, x: e.clientX, y: e.clientY })}
                   onMouseMove={(e) => setHover((p) => p && p.node.id === h.node.id ? { node: h.node, x: e.clientX, y: e.clientY } : p)}>
                   <i className={`dot c-series-${idx}`} />
@@ -211,6 +291,17 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
           <div className="float-tip-name">{hover.node.name}</div>
           <div className="float-tip-sub">{hover.node.path} · {formatBytes(hover.node.total)}</div>
         </div>
+      )}
+      {ctx && (
+        <>
+          <div className="ctx-mask" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null) }} />
+          <div className="ctx-menu" style={{ left: ctx.x, top: ctx.y }}>
+            <button className="ctx-item" onClick={() => { onLocate(ctx.node); setCtx(null) }}>{t('search.locate')}</button>
+            {onDrill && <button className="ctx-item" onClick={() => { onDrill(ctx.node); setCtx(null) }}>{t('search.open')}</button>}
+            {onCleanup && <button className="ctx-item" onClick={() => { onCleanup(ctx.node); setCtx(null) }}>{t('cleanup.add')}</button>}
+            <button className="ctx-item" onClick={() => copyPath(ctx.node)}>{t('search.copyPath')}</button>
+          </div>
+        </>
       )}
     </div>
   )
