@@ -91,6 +91,31 @@ pub(crate) fn local_time(utc_secs: u64) -> LocalTime {
     }
 }
 
+/// Convert a local civil date/time to a Unix epoch using the OS timezone database,
+/// so daylight-saving transitions are handled per target day rather than using today's offset.
+#[cfg(windows)]
+fn local_to_epoch(y: i64, m: u32, d: u32, hour: u32, minute: u32) -> Option<u64> {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
+    let st = SYSTEMTIME {
+        wYear: y as u16, wMonth: m as u16, wDay: d as u16, wDayOfWeek: 0,
+        wHour: hour as u16, wMinute: minute as u16, wSecond: 0, wMilliseconds: 0,
+    };
+    let mut utc = SYSTEMTIME::default();
+    unsafe { TzSpecificLocalTimeToSystemTime(None, &st, &mut utc) }.ok()?;
+    let mut ft = FILETIME::default();
+    unsafe { SystemTimeToFileTime(&utc, &mut ft) }.ok()?;
+    let ticks = ((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64;
+    ticks.checked_sub(11644473600 * 10_000_000).map(|t| t / 10_000_000)
+}
+
+#[cfg(not(windows))]
+fn local_to_epoch(y: i64, m: u32, d: u32, hour: u32, minute: u32) -> Option<u64> {
+    // Non-Windows test hosts use UTC; Windows builds use TzSpecificLocalTimeToSystemTime above.
+    let days = days_from_civil(y, m as u64, d as u64);
+    Some((days * 86400 + hour as i64 * 3600 + minute as i64 * 60).max(0) as u64)
+}
+
 /// Compute the next scheduled Unix epoch strictly after `after_secs` (and after `now_secs`).
 pub(crate) fn next_due(cfg: &ScheduleConfig, now_secs: u64, after_secs: u64) -> Option<u64> {
     let hour = cfg.hour.min(23);
@@ -122,7 +147,8 @@ pub(crate) fn next_due(cfg: &ScheduleConfig, now_secs: u64, after_secs: u64) -> 
             _ => false,
         };
         if !day_ok { continue }
-        let epoch = (d * 86400 + hour as i64 * 3600 + minute as i64 * 60 - lt.offset_secs).max(0) as u64;
+        let epoch = local_to_epoch(y, m as u32, dom as u32, hour, minute)
+            .unwrap_or_else(|| (d * 86400 + hour as i64 * 3600 + minute as i64 * 60 - lt.offset_secs).max(0) as u64);
         if epoch > floor { return Some(epoch) }
     }
     None

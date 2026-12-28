@@ -112,7 +112,11 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 800, h: 480 })
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
-  const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null)
+  // Position the floating card via DOM ref so mouse movement never re-renders the whole SVG tree.
+  const mouseRef = useRef<{ x: number; y: number } | null>(null)
+  const tipRef = useRef<SVGGElement>(null)
+  const tipTransform = (x: number, y: number) =>
+    `translate(${Math.min(x + 14, size.w - 200)}, ${Math.max(12, y - 12)})`
 
   useEffect(() => {
     const el = wrapRef.current
@@ -138,10 +142,13 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
   return (
     <div ref={wrapRef} className="treemap-wrap">
       <svg width={size.w} height={size.h} className="treemap-svg" role="img" aria-label={t('view.treemap')}
-        onMouseLeave={() => setMouse(null)}
+        onMouseLeave={() => { mouseRef.current = null }}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
-          setMouse({ x: (e.clientX - r.left) / r.width * size.w, y: (e.clientY - r.top) / r.height * size.h })
+          const x = (e.clientX - r.left) / r.width * size.w
+          const y = (e.clientY - r.top) / r.height * size.h
+          mouseRef.current = { x, y }
+          tipRef.current?.setAttribute('transform', tipTransform(x, y))
         }}>
         {rects.map((r, i) => {
           const isDir = r.node.type === 'dir'
@@ -207,10 +214,10 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
         })}
 
         {/* Floating card following the pointer (same as Sunburst) */}
-        {hovered && mouse && (() => {
+        {hovered && mouseRef.current && (() => {
           const n = hovered.node
           return (
-            <g transform={`translate(${Math.min(mouse.x + 14, size.w - 200)}, ${Math.max(12, mouse.y - 12)})`} pointerEvents="none">
+            <g ref={tipRef} transform={tipTransform(mouseRef.current.x, mouseRef.current.y)} pointerEvents="none">
               <rect width={190} height={46} rx={6} className="sb-tip-bg" />
               <text x={10} y={18} className="sb-tip-name">
                 {n.name.length > 24 ? n.name.slice(0, 23) + '…' : n.name}

@@ -5,7 +5,7 @@
 //! Safety measures: canonical path validation, system directory protection on every drive,
 //! root system file protection, per-item result logging, and Recycle Bin capability detection.
 use crate::models::{CleanupItemResult, CleanupResult};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use windows::core::PCWSTR;
@@ -90,11 +90,15 @@ fn check_protected(lower: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Per-batch cache for reparse-point prefix lookups. Large cleanup lists share the same
+/// parent directories, so caching avoids thousands of redundant lstat syscalls.
+pub(crate) type RiskCache = HashMap<String, bool>;
+
 /// Reject any reparse point (junction / symlink / mount point) along the path,
 /// including intermediate directories. GetFullPathNameW only resolves `..` lexically;
 /// SHFileOperationW follows junctions, so a link in an unprotected directory could
 /// otherwise reach a protected system folder.
-fn has_reparse_component(path: &Path) -> bool {
+fn has_reparse_component_cached(path: &Path, cache: &mut RiskCache) -> bool {
     let s = path.to_string_lossy().replace('/', "\\");
     let trimmed = s.trim_end_matches('\\');
     let chars: Vec<char> = trimmed.chars().collect();
@@ -102,11 +106,12 @@ fn has_reparse_component(path: &Path) -> bool {
     let mut i = 3usize; // after "C:\"
     loop {
         let prefix: String = chars[..i].iter().collect();
-        if let Ok(meta) = std::fs::symlink_metadata(Path::new(&prefix)) {
-            if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
-                return true;
-            }
-        }
+        let is_link = *cache.entry(prefix.clone()).or_insert_with(|| {
+            std::fs::symlink_metadata(Path::new(&prefix))
+                .map(|meta| (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0)
+                .unwrap_or(false)
+        });
+        if is_link { return true }
         if i >= chars.len() { break }
         match chars[i..].iter().position(|&c| c == '\\') {
             Some(off) => i += off + 1,
@@ -139,24 +144,29 @@ fn resolved_final_path(path: &Path) -> Option<String> {
     Some(s.strip_prefix(r"\\?\").unwrap_or(&s).to_string())
 }
 
-/// Safety check: reject system-critical paths, drive roots, reparse points,
-/// short-name aliases, and non-normalized paths.
-pub(crate) fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
+/// Safety check with a caller-supplied prefix cache (shared across a batch of paths).
+pub(crate) fn is_safe_to_delete_cached(path: &str, cache: &mut RiskCache) -> Result<PathBuf, String> {
     let safe_path = normalize_path(path)?;
     let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
     check_protected(&lower)?;
 
-    if has_reparse_component(&safe_path) {
+    if has_reparse_component_cached(&safe_path, cache) {
         return Err("Rejected: path contains a junction or symbolic link".into());
     }
     if let Some(final_path) = resolved_final_path(&safe_path) {
         let final_lower = final_path.to_lowercase().replace('/', "\\");
         check_protected(&final_lower)?;
-        if has_reparse_component(Path::new(&final_path)) {
+        if has_reparse_component_cached(Path::new(&final_path), cache) {
             return Err("Rejected: resolved path contains a junction or symbolic link".into());
         }
     }
     Ok(safe_path)
+}
+
+/// Safety check: reject system-critical paths, drive roots, reparse points,
+/// short-name aliases, and non-normalized paths.
+pub(crate) fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
+    is_safe_to_delete_cached(path, &mut RiskCache::new())
 }
 
 /// Whether the volume containing `path` supports Recycle Bin (fixed local disks only).
@@ -228,6 +238,12 @@ fn dir_size(path: &Path) -> u64 {
     walk(path, 0, &mut HashSet::new())
 }
 
+/// Whether a normalized lower-case path lies inside one of the directories already deleted
+/// in this batch (prevents false failures when both a folder and its children are selected).
+pub(crate) fn covered_by_parent(lower: &str, deleted: &[String]) -> bool {
+    deleted.iter().any(|p| lower.starts_with(p.as_str()) && lower.as_bytes().get(p.len()) == Some(&b'\\'))
+}
+
 /// Batch cleanup: move all items to the Recycle Bin and record per-item results
 pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     let mut results = Vec::new();
@@ -235,6 +251,7 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     let mut failed = 0usize;
     let mut freed = 0u64;
     let mut all_recyclable = true;
+    let mut deleted_dirs: Vec<String> = Vec::new();
 
     for path in paths {
         match is_safe_to_delete(&path) {
@@ -243,6 +260,10 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
                 results.push(CleanupItemResult { path, ok: false, message: msg });
             }
             Ok(safe_path) => {
+                let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
+                let trimmed = lower.trim_end_matches('\\').to_string();
+                if covered_by_parent(&trimmed, &deleted_dirs) { continue }
+                if safe_path.is_dir() { deleted_dirs.push(trimmed); }
                 let recyclable = recycle_supported(&safe_path);
                 let size = dir_size(&safe_path);
                 match move_to_recycle_bin(&safe_path) {

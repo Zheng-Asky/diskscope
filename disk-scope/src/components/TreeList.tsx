@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
 import { compileCriteria, makeIndexEntry, type SearchCriteria } from '../search'
 import { useI18n } from '../i18n'
+import FloatTip from './FloatTip'
 
 interface Props {
   node: FileNode
@@ -19,7 +20,19 @@ interface Props {
 
 export default function TreeList({ node, onSelect, onDrill, selectedId, filterCategory, criteria, onCleanup }: Props) {
   const { t } = useI18n()
-  const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
+  const tipRef = useRef<HTMLDivElement>(null)
+  const pointerRef = useRef({ x: 0, y: 0 })
+  const placeTip = (x: number, y: number) => {
+    pointerRef.current = { x, y }
+    if (tipRef.current) {
+      tipRef.current.style.left = `${Math.min(x + 14, window.innerWidth - 210)}px`
+      tipRef.current.style.top = `${Math.max(12, y - 12)}px`
+    }
+  }
+  useLayoutEffect(() => {
+    if (hoverNode) placeTip(pointerRef.current.x, pointerRef.current.y)
+  }, [hoverNode])
   const matcher = useMemo(() => criteria ? compileCriteria(criteria) : null, [criteria])
 
   const rows = useMemo(() => {
@@ -40,7 +53,7 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
   }, [node, filterCategory, matcher])
 
   return (
-    <div className="tree-list" onMouseLeave={() => setHover(null)}>
+    <div className="tree-list" onMouseLeave={() => setHoverNode(null)}>
       <div className="tree-head">
         <span>{t('view.name')}</span><span>{t('view.size')}</span><span>{t('view.fileCount')}</span><span>{t('view.modified')}</span>
       </div>
@@ -56,8 +69,8 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
               onClick={() => onSelect(n)}
               onDoubleClick={() => onDrill(n)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}
-              onMouseEnter={(e) => setHover({ node: n, x: e.clientX, y: e.clientY })}
-              onMouseMove={(e) => setHover((h) => h && h.node.id === n.id ? { node: n, x: e.clientX, y: e.clientY } : h)}
+              onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(n) }}
+              onMouseMove={(e) => placeTip(e.clientX, e.clientY)}
             >
               <span className="tree-name">
                 <i className={`dot c-series-${idx}`} />
@@ -71,15 +84,7 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
           )
         })}
       </div>
-      {hover && (
-        <div className="float-tip" style={{
-          left: Math.min(hover.x + 14, window.innerWidth - 210),
-          top: Math.max(12, hover.y - 12),
-        }}>
-          <div className="float-tip-name">{hover.node.name}</div>
-          <div className="float-tip-sub">{hover.node.path} · {formatBytes(hover.node.total)}</div>
-        </div>
-      )}
+      {hoverNode && <FloatTip node={hoverNode} tipRef={tipRef} showPath />}
     </div>
   )
 }

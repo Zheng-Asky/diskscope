@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes } from '../types'
 import { useI18n, type MessageKey } from '../i18n'
+import FloatTip from './FloatTip'
 
 const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130]
 
@@ -26,7 +27,19 @@ interface Props {
 // Block view: equal-sized cells sorted by size, color-coded by type/directory, hover shows share
 export default function BlockView({ root, onSelect, onDrill, selectedId, filterCategory, onCleanup }: Props) {
   const { t } = useI18n()
-  const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
+  const tipRef = useRef<HTMLDivElement>(null)
+  const pointerRef = useRef({ x: 0, y: 0 })
+  const placeTip = (x: number, y: number) => {
+    pointerRef.current = { x, y }
+    if (tipRef.current) {
+      tipRef.current.style.left = `${Math.min(x + 14, window.innerWidth - 210)}px`
+      tipRef.current.style.top = `${Math.max(12, y - 12)}px`
+    }
+  }
+  useLayoutEffect(() => {
+    if (hoverNode) placeTip(pointerRef.current.x, pointerRef.current.y)
+  }, [hoverNode])
   const items = useMemo(() => {
     // Highlight matching categories first and dim the rest, matching the Treemap/Sunburst semantics.
     const list = [...(root.children || [])]
@@ -43,7 +56,7 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
   const total = root.total || 1
 
   return (
-    <div className="block-view" onMouseLeave={() => setHover(null)}>
+    <div className="block-view" onMouseLeave={() => setHoverNode(null)}>
       <div className="block-grid">
         {items.map((n, i) => {
           const isDir = n.type === 'dir'
@@ -59,9 +72,9 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
               onClick={() => onSelect(n)}
               onDoubleClick={() => onDrill(n)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}
-              onMouseEnter={(e) => setHover({ node: n, x: e.clientX, y: e.clientY })}
-              onMouseMove={(e) => setHover({ node: n, x: e.clientX, y: e.clientY })}
-              onMouseLeave={() => setHover(null)}
+              onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(n) }}
+              onMouseMove={(e) => placeTip(e.clientX, e.clientY)}
+              onMouseLeave={() => setHoverNode(null)}
             >
               <span
                 className={`block-bar ${hue ? '' : `c-series-${idx}`}`}
@@ -81,19 +94,7 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
       {items.length === 0 && <div className="block-empty">{t('view.noMatch')}</div>}
 
       {/* Floating name card following the pointer, replacing the native title tooltip */}
-      {hover && (
-        <div className="float-tip" style={{
-          left: Math.min(hover.x + 14, window.innerWidth - 210),
-          top: Math.max(12, hover.y - 12),
-        }}>
-          <div className="float-tip-name">
-            {hover.node.name.length > 24 ? hover.node.name.slice(0, 23) + '…' : hover.node.name}
-          </div>
-          <div className="float-tip-sub">
-            {formatBytes(hover.node.total)} · {hover.node.fileCount.toLocaleString()} {t('view.files')}
-          </div>
-        </div>
-      )}
+      {hoverNode && <FloatTip node={hoverNode} tipRef={tipRef} />}
     </div>
   )
 }

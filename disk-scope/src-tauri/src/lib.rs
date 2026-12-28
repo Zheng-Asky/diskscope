@@ -275,6 +275,15 @@ mod tests {
         assert!(!crate::commands::validate_interval("hourly"));
     }
 
+    /// Nested cleanup paths must be recognized as already covered by a deleted parent.
+    #[test]
+    fn test_cleanup_covered_by_parent() {
+        let deleted = vec![r"c:\users\zheng\appdata\local\temp\dir".to_string()];
+        assert!(crate::cleanup::covered_by_parent(r"c:\users\zheng\appdata\local\temp\dir\a.txt", &deleted));
+        assert!(!crate::cleanup::covered_by_parent(r"c:\users\zheng\appdata\local\temp\dir2\a.txt", &deleted));
+        assert!(!crate::cleanup::covered_by_parent(r"c:\users\zheng\appdata\local\temp", &deleted));
+    }
+
     /// 2nd-round H3 regression: hash reads are bounded to authorized scanned drives
     /// and pass the cleanup safety boundary.
     #[test]

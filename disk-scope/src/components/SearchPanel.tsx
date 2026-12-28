@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FileCategory, FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
 import {
@@ -10,6 +10,7 @@ import {
   type SearchCriteria, type SearchIndex, EMPTY_CRITERIA,
 } from '../search'
 import { useI18n, type MessageKey } from '../i18n'
+import FloatTip from './FloatTip'
 
 interface Props {
   root: FileNode
@@ -53,13 +54,25 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   const [scope, setScope] = useState<ScopeMode>('all')
   const [scrollTop, setScrollTop] = useState(0)
   const [history, setHistory] = useState<string[]>(() => loadHistory())
-  const [hover, setHover] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
   const [ctx, setCtx] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const [copied, setCopied] = useState(false)
   const criteriaRef = useRef(criteria)
   criteriaRef.current = criteria
   const timerRef = useRef<number | null>(null)
   const copiedTimer = useRef<number | null>(null)
+  const tipRef = useRef<HTMLDivElement>(null)
+  const pointerRef = useRef({ x: 0, y: 0 })
+  const placeTip = (x: number, y: number) => {
+    pointerRef.current = { x, y }
+    if (tipRef.current) {
+      tipRef.current.style.left = `${Math.min(x + 14, window.innerWidth - 210)}px`
+      tipRef.current.style.top = `${Math.max(12, y - 12)}px`
+    }
+  }
+  useLayoutEffect(() => {
+    if (hoverNode) placeTip(pointerRef.current.x, pointerRef.current.y)
+  }, [hoverNode])
   useEffect(() => () => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
@@ -157,7 +170,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
   }
 
   return (
-    <div className="search-panel" onMouseLeave={() => setHover(null)}>
+    <div className="search-panel" onMouseLeave={() => setHoverNode(null)}>
       <div className="sp-head">
         <span className="sp-title">{t('search.title')}</span>
         {copied && <span className="sp-copied">{t('search.copied')}</span>}
@@ -271,8 +284,8 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
                   onClick={() => onLocate(h.node)}
                   onDoubleClick={() => onDrill?.(h.node)}
                   onContextMenu={(e) => { e.preventDefault(); setCtx({ node: h.node, x: e.clientX, y: e.clientY }) }}
-                  onMouseEnter={(e) => setHover({ node: h.node, x: e.clientX, y: e.clientY })}
-                  onMouseMove={(e) => setHover((p) => p && p.node.id === h.node.id ? { node: h.node, x: e.clientX, y: e.clientY } : p)}>
+                  onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(h.node) }}
+                  onMouseMove={(e) => placeTip(e.clientX, e.clientY)}>
                   <i className={`dot c-series-${idx}`} />
                   <span className="sp-result-main">
                     <span className="sp-result-name">{h.node.name}</span>
@@ -289,15 +302,7 @@ export default function SearchPanel({ root, index: externalIndex, criteria, onCr
         )}
         {hasCriteria(criteria) && !outcome.error && hits.length === 0 && <div className="sp-empty">{t('search.noMatch')}</div>}
       </div>
-      {hover && (
-        <div className="float-tip" style={{
-          left: Math.min(hover.x + 14, window.innerWidth - 210),
-          top: Math.max(12, hover.y - 12),
-        }}>
-          <div className="float-tip-name">{hover.node.name}</div>
-          <div className="float-tip-sub">{hover.node.path} · {formatBytes(hover.node.total)}</div>
-        </div>
-      )}
+      {hoverNode && <FloatTip node={hoverNode} tipRef={tipRef} showPath />}
       {ctx && (
         <>
           <div className="ctx-mask" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null) }} />

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { FileNode } from '../types'
 import { formatBytes } from '../types'
 import { useI18n } from '../i18n'
@@ -39,8 +39,12 @@ const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130, 5, 255]
 export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanup }: Props) {
   const { t } = useI18n()
   const [hoverId, setHoverId] = useState<string | null>(null)
-  const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null)
+  // Position the floating card via DOM ref so mouse movement never re-renders all arcs.
+  const mouseRef = useRef<{ x: number; y: number } | null>(null)
+  const tipRef = useRef<SVGGElement>(null)
   const W = 560, H = 560, cx = W / 2, cy = H / 2
+  const tipTransform = (x: number, y: number) =>
+    `translate(${Math.min(x + 14, W - 200)}, ${Math.max(12, y - 12)})`
   const maxDepth = 3
   const ring = 78
 
@@ -82,10 +86,13 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
   return (
     <div className="sunburst-wrap">
       <svg viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label={t('view.sunburst')}
-        onMouseLeave={() => setMouse(null)}
+        onMouseLeave={() => { mouseRef.current = null }}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
-          setMouse({ x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H })
+          const x = (e.clientX - r.left) / r.width * W
+          const y = (e.clientY - r.top) / r.height * H
+          mouseRef.current = { x, y }
+          tipRef.current?.setAttribute('transform', tipTransform(x, y))
         }}>
         <circle cx={cx} cy={cy} r={ring - 6} className="sb-core" />
         <text x={cx} y={cy - 8} textAnchor="middle" className="sb-core-label">
@@ -144,8 +151,8 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
         })}
 
         {/* Floating hover card following the pointer: folder name + size */}
-        {hovered && mouse && (
-          <g transform={`translate(${Math.min(mouse.x + 14, W - 200)}, ${Math.max(12, mouse.y - 12)})`} pointerEvents="none">
+        {hovered && mouseRef.current && (
+          <g ref={tipRef} transform={tipTransform(mouseRef.current.x, mouseRef.current.y)} pointerEvents="none">
             <rect width={190} height={46} rx={6} className="sb-tip-bg" />
             <text x={10} y={18} className="sb-tip-name">
               {hovered.node.name.length > 24 ? hovered.node.name.slice(0, 23) + '…' : hovered.node.name}

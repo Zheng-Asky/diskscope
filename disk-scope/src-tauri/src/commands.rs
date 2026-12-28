@@ -344,10 +344,14 @@ pub fn check_risk(path: String) -> String {
     crate::cleanup::risk_level(&path).to_string()
 }
 
-/// Batch risk grading: one IPC round-trip for large cleanup lists.
+/// Batch risk grading: one IPC round-trip and shared prefix cache for large cleanup lists.
 #[tauri::command]
 pub fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
-    paths.iter().map(|p| crate::cleanup::risk_level(p).to_string()).collect()
+    let mut cache = crate::cleanup::RiskCache::new();
+    paths.iter().map(|p| match crate::cleanup::is_safe_to_delete_cached(p, &mut cache) {
+        Ok(_) => "safe".to_string(),
+        Err(_) => "protected".to_string(),
+    }).collect()
 }
 
 /// Exact content-hash dedupe (SHA-256, streaming file reads)

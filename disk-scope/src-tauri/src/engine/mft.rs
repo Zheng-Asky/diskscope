@@ -162,9 +162,9 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
                 }
                 0x80 => { // $DATA
                     if non_resident {
-                        // Real data size at +0x28
-                        if offset + 0x30 <= buf.len() {
-                            data_size = u64::from_le_bytes(buf[offset+0x28..offset+0x30].try_into().ok()?);
+                        // Non-resident header: allocated size at +0x28, real data size at +0x30.
+                        if offset + 0x38 <= buf.len() {
+                            data_size = u64::from_le_bytes(buf[offset+0x30..offset+0x38].try_into().ok()?);
                         }
                     } else if offset + 0x14 <= buf.len() {
                         let content_len = u32::from_le_bytes(buf[offset+0x10..offset+0x14].try_into().ok()?);
@@ -193,7 +193,80 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
     })
 }
 
-/// Direct MFT read: batch-read the $MFT data area
+/// One contiguous extent of the $MFT file on disk (data run from MFT record 0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MftRun {
+    /// Logical offset inside the $MFT file, in bytes.
+    pub logical_offset: u64,
+    /// Physical volume offset, in bytes (0 for sparse runs).
+    pub physical_offset: u64,
+    /// Extent length, in bytes.
+    pub length: u64,
+}
+
+/// Parse non-resident $DATA data runs from MFT file record 0.
+/// On long-used NTFS volumes $MFT is fragmented, so a single linear read from
+/// mft_start_lcn would return garbage or miss records. Returns None on malformed input
+/// so the caller can fall back to the linear layout.
+pub(crate) fn parse_mft_runs(record: &[u8], cluster_bytes: u64) -> Option<Vec<MftRun>> {
+    if record.len() < 48 || &record[0..4] != b"FILE" || cluster_bytes == 0 { return None }
+    let first_attr = u16::from_le_bytes([record[20], record[21]]) as usize;
+    if first_attr < 48 || first_attr >= record.len() { return None }
+    let mut offset = first_attr;
+    while offset + 16 <= record.len() {
+        let attr_type = u32::from_le_bytes(record[offset..offset+4].try_into().ok()?);
+        if attr_type == 0xFFFFFFFF { break }
+        let attr_len = u32::from_le_bytes(record[offset+4..offset+8].try_into().ok()?) as usize;
+        if attr_len < 16 || attr_len > record.len() - offset { break }
+        if attr_type == 0x80 && record[offset + 8] != 0 {
+            // Non-resident attribute header carries the runlist offset at +0x20 (typically 0x40).
+            let content_off = u16::from_le_bytes([record[offset+0x20], record[offset+0x21]]) as usize;
+            let content_end = offset + attr_len;
+            let mut p = offset.checked_add(content_off)?;
+            if content_off < 0x40 || p >= content_end { return None }
+            let mut lcn: i64 = 0;
+            let mut logical = 0u64;
+            let mut runs = Vec::new();
+            while p < content_end {
+                let header = record[p];
+                p += 1;
+                if header == 0 { break }
+                let len_bytes = (header & 0x0F) as usize;
+                let off_bytes = ((header >> 4) & 0x0F) as usize;
+                if len_bytes == 0 || len_bytes > 8 || off_bytes > 8 || p + len_bytes + off_bytes > content_end {
+                    return None
+                }
+                let mut len_clusters = 0u64;
+                for i in 0..len_bytes { len_clusters |= (record[p + i] as u64) << (8 * i); }
+                p += len_bytes;
+                let mut off_delta = 0i64;
+                if off_bytes > 0 {
+                    let mut raw = 0u64;
+                    for i in 0..off_bytes { raw |= (record[p + i] as u64) << (8 * i); }
+                    let shift = 64 - off_bytes * 8;
+                    off_delta = ((raw << shift) as i64) >> shift;
+                    p += off_bytes;
+                }
+                let byte_len = len_clusters.checked_mul(cluster_bytes)?;
+                if off_delta != 0 {
+                    lcn = lcn.checked_add(off_delta)?;
+                    if lcn < 0 { return None }
+                    runs.push(MftRun {
+                        logical_offset: logical,
+                        physical_offset: (lcn as u64).checked_mul(cluster_bytes)?,
+                        length: byte_len,
+                    });
+                }
+                logical = logical.checked_add(byte_len)?;
+            }
+            return if runs.is_empty() { None } else { Some(runs) };
+        }
+        offset += attr_len;
+    }
+    None
+}
+
+/// Direct MFT read: batch-read the $MFT data area, honoring its runlist when fragmented.
 fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
     let path = format!(r"\\.\{}", volume.trim_end_matches('\\'));
     let wpath = wide(&path);
@@ -243,36 +316,66 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
     let mft_offset = vd.mft_start_lcn * vd.bytes_per_cluster as u64;
     let total_records = vd.mft_valid_data_length / record_size;
 
+    // Read MFT record 0 for the $DATA runlist; fragmented $MFT is common on long-used volumes.
+    let mut first_record = vec![0u8; record_size as usize];
+    let mut read_first = 0u32;
+    let first_ok = unsafe {
+        SetFilePointerEx(handle, mft_offset as i64, None, windows::Win32::Storage::FileSystem::FILE_BEGIN).is_ok()
+            && ReadFile(handle, Some(&mut first_record), Some(&mut read_first), None).is_ok()
+            && read_first as u64 == record_size
+    };
+    let runs = if first_ok {
+        let fixed = fixup_record(&first_record);
+        if fixed.is_empty() { None } else { parse_mft_runs(&fixed, vd.bytes_per_cluster as u64) }
+    } else { None };
+
+    // Read plan: (physical disk start, first MFT record number, record count).
+    let plan: Vec<(u64, u64, u64)> = match runs {
+        Some(runs) => {
+            let mut p = Vec::new();
+            for run in runs {
+                let start = run.logical_offset / record_size;
+                let end = (run.logical_offset.saturating_add(run.length).min(vd.mft_valid_data_length)) / record_size;
+                if end <= start || start >= total_records { continue }
+                let skip = run.logical_offset - start * record_size;
+                p.push((run.physical_offset.saturating_add(skip), start, end - start));
+            }
+            p
+        }
+        None => vec![(mft_offset, 0, total_records)],
+    };
+
     // Batch read: 4MB per chunk, covering multiple records
     let chunk_records = ((4 * 1024 * 1024) / record_size as usize).max(1);
     let mut buf = vec![0u8; chunk_records * record_size as usize];
     let mut entries = Vec::new();
-    let mut record_num = 0u64;
 
-    while record_num < total_records {
-        let this_chunk = ((total_records - record_num) as usize).min(chunk_records);
-        let bytes = this_chunk * record_size as usize;
+    for (disk_start, record_start, record_count) in plan {
+        let mut local = 0u64;
+        while local < record_count {
+            let this_chunk = ((record_count - local) as usize).min(chunk_records);
+            let bytes = this_chunk * record_size as usize;
 
-        // Seek to the current MFT chunk
-        let pos = (mft_offset + record_num * record_size) as i64;
-        let mut read_bytes = 0u32;
-        unsafe {
-            if SetFilePointerEx(handle, pos, None, windows::Win32::Storage::FileSystem::FILE_BEGIN).is_err() { break }
-            if ReadFile(handle, Some(&mut buf[..bytes]), Some(&mut read_bytes), None).is_err() { break }
-        }
-        let valid_records = (read_bytes as usize / record_size as usize).min(this_chunk);
-
-        for i in 0..valid_records {
-            let start = i * record_size as usize;
-            let end = start + record_size as usize;
-            if end > buf.len() { break }
-            let fixed = fixup_record(&buf[start..end]);
-            if fixed.is_empty() { continue }
-            if let Some(e) = parse_file_record(&fixed, record_num + i as u64) {
-                entries.push(e);
+            let pos = (disk_start + local * record_size) as i64;
+            let mut read_bytes = 0u32;
+            unsafe {
+                if SetFilePointerEx(handle, pos, None, windows::Win32::Storage::FileSystem::FILE_BEGIN).is_err() { break }
+                if ReadFile(handle, Some(&mut buf[..bytes]), Some(&mut read_bytes), None).is_err() { break }
             }
+            let valid_records = (read_bytes as usize / record_size as usize).min(this_chunk);
+
+            for i in 0..valid_records {
+                let start = i * record_size as usize;
+                let end = start + record_size as usize;
+                if end > buf.len() { break }
+                let fixed = fixup_record(&buf[start..end]);
+                if fixed.is_empty() { continue }
+                if let Some(e) = parse_file_record(&fixed, record_start + local + i as u64) {
+                    entries.push(e);
+                }
+            }
+            local += this_chunk as u64;
         }
-        record_num += this_chunk as u64;
     }
 
     unsafe { let _ = windows::Win32::Foundation::CloseHandle(handle); }
@@ -574,6 +677,63 @@ mod tests {
         assert!(top.iter().all(|f| f.path == r"C:\Deep\big.bin"));
         assert_eq!(dups.len(), 1);
         assert_eq!(dups[0].files.len(), 2);
+    }
+
+    /// Non-resident $DATA must report the real data size (+0x30), not allocated size (+0x28).
+    #[test]
+    fn test_parse_file_record_uses_real_data_size() {
+        let mut rec = vec![0u8; 1024];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[20..22].copy_from_slice(&48u16.to_le_bytes());
+        rec[22..24].copy_from_slice(&1u16.to_le_bytes()); // in use, file
+        // $FILE_NAME resident attribute at 48.
+        rec[48..52].copy_from_slice(&0x30u32.to_le_bytes());
+        rec[52..56].copy_from_slice(&104u32.to_le_bytes());
+        rec[68..70].copy_from_slice(&0x18u16.to_le_bytes()); // content at +24
+        let c = 48 + 24;
+        rec[c..c + 8].copy_from_slice(&5u64.to_le_bytes()); // parent ref = root
+        rec[c + 64] = 1; // Win32 namespace
+        rec[c + 65] = 5; // "a.txt"
+        for (i, ch) in "a.txt".encode_utf16().enumerate() {
+            rec[c + 66 + i * 2..c + 68 + i * 2].copy_from_slice(&ch.to_le_bytes());
+        }
+        // $DATA non-resident attribute at 48 + 104 = 152.
+        let d = 48 + 104;
+        rec[d..d + 4].copy_from_slice(&0x80u32.to_le_bytes());
+        rec[d + 4..d + 8].copy_from_slice(&128u32.to_le_bytes());
+        rec[d + 8] = 1; // non-resident
+        rec[d + 0x20..d + 0x22].copy_from_slice(&0x40u16.to_le_bytes()); // runlist offset
+        rec[d + 0x28..d + 0x30].copy_from_slice(&4096u64.to_le_bytes()); // allocated size
+        rec[d + 0x30..d + 0x38].copy_from_slice(&123u64.to_le_bytes()); // real data size
+        let e = parse_file_record(&rec, 42).unwrap();
+        assert_eq!(e.name, "a.txt");
+        assert_eq!(e.parent_ref, 5);
+        assert_eq!(e.size, 123);
+        assert!(!e.is_dir);
+    }
+
+    /// Fragmented $MFT runlist: positive then negative LCN delta (signed offset).
+    #[test]
+    fn test_parse_mft_runs() {
+        let mut rec = vec![0u8; 1024];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[20..22].copy_from_slice(&56u16.to_le_bytes());
+        rec[22..24].copy_from_slice(&1u16.to_le_bytes());
+        // Non-resident $DATA attribute at offset 56, length 128.
+        rec[56..60].copy_from_slice(&0x80u32.to_le_bytes());
+        rec[60..64].copy_from_slice(&128u32.to_le_bytes());
+        rec[64] = 1; // non-resident
+        rec[56 + 0x20..56 + 0x22].copy_from_slice(&0x40u16.to_le_bytes()); // runlist at +0x40
+        let r = 56 + 0x40;
+        rec[r] = 0x11; rec[r + 1] = 0x02; rec[r + 2] = 0x0A; // 2 clusters @ LCN +10
+        rec[r + 3] = 0x11; rec[r + 4] = 0x02; rec[r + 5] = 0xFC; // 2 clusters @ LCN -4
+        rec[r + 6] = 0x00;
+        let runs = parse_mft_runs(&rec, 4096).unwrap();
+        assert_eq!(runs, vec![
+            MftRun { logical_offset: 0, physical_offset: 10 * 4096, length: 2 * 4096 },
+            MftRun { logical_offset: 2 * 4096, physical_offset: 6 * 4096, length: 2 * 4096 },
+        ]);
+        assert_eq!(parse_mft_runs(&rec, 0), None);
     }
 
     /// The NTFS root record is named "" or "."; generated paths must stay canonical (C:\Dir\File).
