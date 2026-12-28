@@ -62,9 +62,18 @@ export const api = {
     return req<{ drives: DriveInfo[] }>('/api/drives')
   },
 
-  scan: (drive: string, opts?: Record<string, number>) => {
-    if (isTauri()) return invoke<ScanResult>('scan_drive', { drive, ...opts })
-    return req<ScanResult>('/api/scan', { method: 'POST', body: JSON.stringify({ drive, ...opts }) })
+  scan: (drive: string, opts?: { maxDepth?: number; maxFiles?: number; maxChildren?: number }) => {
+    // Tauri binds Rust parameters by their snake_case names; the Node service uses camelCase.
+    const args = isTauri()
+      ? {
+        drive,
+        ...(opts?.maxDepth !== undefined ? { max_depth: opts.maxDepth } : {}),
+        ...(opts?.maxFiles !== undefined ? { max_files: opts.maxFiles } : {}),
+        ...(opts?.maxChildren !== undefined ? { max_children: opts.maxChildren } : {}),
+      }
+      : { drive, ...opts }
+    if (isTauri()) return invoke<ScanResult>('scan_drive', args)
+    return req<ScanResult>('/api/scan', { method: 'POST', body: JSON.stringify(args) })
   },
 
   snapshots: async () => {

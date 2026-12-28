@@ -30,7 +30,7 @@ export RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
 cd disk-scope
 npm install
 npm run tauri:dev        # desktop dev mode
-npm test                 # search (91 assertions) + shared policy / risk tests
+npm test                 # search + shared policy + local HTTP service E2E tests
 npm run build            # tsc -b + vite build
 npm run tauri:build      # production exe
 ```

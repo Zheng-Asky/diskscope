@@ -66,7 +66,7 @@ npm run tauri:dev
 # 4. Production build (outputs src-tauri/target/release/diskscope.exe)
 npm run tauri:build
 
-# 5. Regression tests (91 search assertions + shared policy / cleanup risk / report checks)
+# 5. Regression tests (91 search assertions + shared policy / report / HTTP service checks)
 npm test
 # Rust engine unit tests (12 tests)
 cd src-tauri && cargo test --lib

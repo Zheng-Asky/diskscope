@@ -11,7 +11,7 @@ const { listDrives, scanDrive } = require('./scan-engine.cjs')
 const policy = require('../shared/policy.json')
 
 const PORT = Number(process.env.DISKSCOPE_PORT || 5188)
-const SNAPSHOT_DIR = path.join(__dirname, 'snapshots')
+const SNAPSHOT_DIR = process.env.DISKSCOPE_SNAPSHOT_DIR || path.join(__dirname, 'snapshots')
 const VERSION = '0.0.1'
 const MAX_BODY_BYTES = 256 * 1024 * 1024
 const TOKEN_FILE = path.join(__dirname, '..', 'node_modules', '.cache', 'diskscope-local-token')
