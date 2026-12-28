@@ -3,6 +3,7 @@
 
 import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, HashResult, ScheduleConfig } from './types'
 import { t } from './i18n'
+import { generateHtmlReport, generateCsvReport } from './report'
 
 // Dual mode: Tauri desktop uses IPC invoke; browser dev mode uses HTTP
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -119,13 +120,11 @@ export const api = {
 
   htmlReport: async (result: ScanResult, diff?: DiffEntry[]): Promise<string> => {
     if (isTauri()) return invoke<string>('generate_html_report', { result, diff })
-    const { generateHtmlReport } = await import('./report')
     return generateHtmlReport(result, diff)
   },
 
   csvReport: async (result: ScanResult): Promise<string> => {
     if (isTauri()) return invoke<string>('generate_csv_report', { result })
-    const { generateCsvReport } = await import('./report')
     return generateCsvReport(result)
   },
 

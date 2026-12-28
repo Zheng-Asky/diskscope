@@ -85,8 +85,35 @@ export function hasCriteria(c: SearchCriteria): boolean {
 
 /** Validate Everything query syntax for live UI feedback; returns null when valid */
 export function checkQuerySyntax(input: string): string | null {
-  try { compileEverythingQuery(input); return null }
-  catch (e) { return localizeQueryError((e as Error).message) }
+  return compileQueryCached(input.trim(), false).error
+}
+
+/** LRU cache for compiled query strings: avoids reparsing on every keystroke or list render */
+interface CachedQuery { at: number; compiled: CompiledQuery | null; error: string | null }
+const queryCache = new Map<string, CachedQuery>()
+const QUERY_CACHE_MAX = 64
+const QUERY_CACHE_TTL = 60000
+
+function compileQueryCached(text: string, defaultPathMode: boolean): CachedQuery {
+  const key = `${defaultPathMode ? '1' : '0'}\0${text}`
+  const hit = queryCache.get(key)
+  if (hit && Date.now() - hit.at < QUERY_CACHE_TTL) {
+    // Refresh recency so the cache behaves as true LRU
+    queryCache.delete(key)
+    queryCache.set(key, hit)
+    return hit
+  }
+  let compiled: CompiledQuery | null = null
+  let error: string | null = null
+  try { compiled = compileEverythingQuery(text, defaultPathMode) }
+  catch (e) { error = localizeQueryError((e as Error).message) }
+  const entry: CachedQuery = { at: Date.now(), compiled, error }
+  if (queryCache.size >= QUERY_CACHE_MAX) {
+    const oldest = queryCache.keys().next().value
+    if (oldest !== undefined) queryCache.delete(oldest)
+  }
+  queryCache.set(key, entry)
+  return entry
 }
 
 /** Compile form filters + query text into a single predicate shared by SearchPanel / TreeList / list */
@@ -96,12 +123,7 @@ export function compileCriteria(c: SearchCriteria): {
   error: string | null
 } {
   const q = c.text.trim()
-  let compiled: CompiledQuery | null = null
-  let error: string | null = null
-  if (q) {
-    try { compiled = compileEverythingQuery(q) }
-    catch (e) { error = localizeQueryError((e as Error).message) }
-  }
+  const { compiled, error } = q ? compileQueryCached(q, c.searchPath) : { compiled: null, error: null }
   return {
     limit: compiled?.limit,
     error,
@@ -127,6 +149,10 @@ export interface SearchOptions {
   scopePath?: string
 }
 
+/** Cached Collator avoids creating one per comparison during name sorting */
+let nameCollator: Intl.Collator | null = null
+let nameCollatorLocale = ''
+
 /** Search the index: return globally sorted top hits plus exact match count and syntax error */
 export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit = 500, opts: SearchOptions = {}): SearchOutcome {
   if (!hasCriteria(c)) return { hits: [], totalMatches: 0, truncated: false, error: null, elapsed: 0 }
@@ -135,7 +161,6 @@ export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit
   const max = Math.max(1, Math.min(queryLimit || limit, 5000))
   const scope = (opts.scopePath || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
   const prefix = scope ? scope + '\\' : ''
-  const locale = typeof navigator !== 'undefined' ? navigator.language : 'en'
   const matched: IndexEntry[] = []
 
   if (!error) {
@@ -144,9 +169,17 @@ export function searchIndexDetailed(index: SearchIndex, c: SearchCriteria, limit
       if (!test(e)) continue
       matched.push(e)
     }
-    // Apply sort to the entire match set, not just the first 500 entries
-    if (opts.sort === 'name') matched.sort((a, b) => a.node.name.localeCompare(b.node.name, locale))
-    else if (opts.sort === 'mtime') matched.sort((a, b) => b.node.mtime - a.node.mtime || b.node.total - a.node.total)
+    // Apply sort to the entire match set, not just the first 500 entries; default size order is already sorted
+    if (opts.sort === 'name') {
+      const locale = typeof navigator !== 'undefined' ? navigator.language : 'en'
+      if (!nameCollator || nameCollatorLocale !== locale) {
+        nameCollator = new Intl.Collator(locale)
+        nameCollatorLocale = locale
+      }
+      matched.sort((a, b) => nameCollator!.compare(a.node.name, b.node.name))
+    } else if (opts.sort === 'mtime') {
+      matched.sort((a, b) => b.node.mtime - a.node.mtime || b.node.total - a.node.total)
+    }
   }
   const totalMatches = matched.length
   const hits = matched.slice(0, max).map((e) => ({ node: e.node, path: e.node.path }))

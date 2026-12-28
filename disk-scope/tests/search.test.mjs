@@ -113,6 +113,8 @@ check('size:empty includes empty folders', names('size:empty'), ['EmptyDir', 'em
 check('size:large constant (files only)', names('size:large file:'),
   ['IMG_0001.png', 'IMG_0001.png.bak', 'Report-2026.docx', 'app.exe', 'report.docx', 'shell32.dll'])
 check('size:!=10mb', names('size:!=10mb').includes('app.exe'), false)
+check('size: open lower bound', names('size:10mb..'), names('size:>=10mb'))
+check('size: open upper bound', names('size:..1mb'), ['.gitignore', 'EmptyDir', 'README', 'empty.log', 'notepad.exe'])
 
 // === Date functions ===
 check('dm:today', names('dm:today').length > 0, true)
@@ -134,6 +136,12 @@ check('file: files only', names('file: *.exe'), ['app.exe', 'notepad.exe'])
 check('folder: folders only', names('folder: doc'), [])
 check('count: limits result count', S.searchIndex(index, c('', { filesOnly: true }), 500).length > 3 &&
   S.searchIndex(index, c('count:3', { filesOnly: true }), 500).length === 3, true)
+check('count: uses the smallest limit in an AND chain',
+  S.searchIndex(index, c('count:5 count:2', { filesOnly: true }), 500).length, 2)
+check('count: inside an OR branch does not cap the result',
+  S.searchIndexDetailed(index, c('count:1 | *.png'), 500).totalMatches > 3, true)
+check('startwith: respects searchPath', names('startwith:c:\\users\\alice\\report', { searchPath: true }),
+  ['Report-2026.docx', 'report.docx'])
 check('ww: whole word (hyphen treated as word boundary)', names('ww:report'), ['Report-2026.docx', 'report.docx'])
 
 // === Calendar periods, relative ranges, depth, childcount, ext exclusions ===
@@ -164,6 +172,8 @@ check('scopePath exact match count', scoped.totalMatches, 1)
 
 // === Form filters & syntax errors ===
 check('Form searchPath affects plain text only', names('report', { searchPath: true }).includes('report.docx'), true)
+check('Form searchPath matches path segments', names('Alice', { searchPath: true }).length, 11)
+check('nopath: overrides form searchPath', names('nopath:Alice', { searchPath: true }), ['Alice'])
 check('Form files only', names('', { filesOnly: true }).includes('EmptyDir'), false)
 check('Form size and category AND', names('', { minSize: 5 * MB, category: 'image' }), ['IMG_0001.png'])
 check('Syntax error returns error instead of silent literal match', (() => {

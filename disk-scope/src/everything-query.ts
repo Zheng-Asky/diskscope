@@ -41,15 +41,39 @@ export class QueryParseError extends Error {
 type TokType = 'word' | 'or' | 'not' | 'lparen' | 'rparen'
 interface Tok { type: TokType; value: string; quoted: boolean }
 
-type Expr =
-  | { kind: 'and' | 'or'; items: Expr[]; cost?: number }
-  | { kind: 'not'; item: Expr; cost?: number }
-  | { kind: 'pred'; test: (e: IndexEntry) => boolean; count?: number; cost?: number }
+/** A query node compiled into a plain closure: no AST dispatch per index entry */
+interface CompiledExpr {
+  test: (e: IndexEntry) => boolean
+  cost: number
+  /** Result limit contributed by count: nodes along the current AND chain */
+  count?: number
+}
 
 /** Relative evaluation cost for AND short-circuit reordering (lower runs first) */
 const COST = { literal: 0, cheap: 1, date: 2, prefix: 3, wildcard: 5, regex: 8 }
-function pred(test: (e: IndexEntry) => boolean, cost: number, count?: number): Expr {
-  return { kind: 'pred', test, cost, count }
+function pred(test: (e: IndexEntry) => boolean, cost: number, count?: number): CompiledExpr {
+  return { test, cost, count }
+}
+function combine(items: CompiledExpr[], mode: 'and' | 'or'): CompiledExpr {
+  const tests = items.map((i) => i.test)
+  let cost = Infinity
+  for (const i of items) if (i.cost < cost) cost = i.cost
+  // count: only constrains an AND chain; nested OR branches must not leak their limit outward
+  let count: number | undefined
+  if (mode === 'and') {
+    for (const i of items) if (i.count !== undefined) count = Math.min(count ?? Infinity, i.count)
+  }
+  const test = tests.length === 1 ? tests[0]
+    : mode === 'and'
+      ? (e: IndexEntry) => {
+        for (let i = 0; i < tests.length; i++) if (!tests[i](e)) return false
+        return true
+      }
+      : (e: IndexEntry) => {
+        for (let i = 0; i < tests.length; i++) if (tests[i](e)) return true
+        return false
+      }
+  return { test, cost, count }
 }
 
 // ===== Lexer =====
@@ -148,7 +172,16 @@ function sizePredicate(val: string): (e: IndexEntry) => boolean {
     const [lo, hi] = SIZE_CONST[v]
     return (e) => e.node.total >= lo && e.node.total <= hi
   }
-  // Range: start..end or start-end
+  // Open-ended ranges: 10mb.. (at least), ..10mb (at most)
+  if (v.endsWith('..')) {
+    const lo = parseSizeVal(v.slice(0, -2))
+    if (!Number.isNaN(lo)) return (e) => e.node.total >= lo
+  }
+  if (v.startsWith('..')) {
+    const hi = parseSizeVal(v.slice(2))
+    if (!Number.isNaN(hi)) return (e) => e.node.total <= hi
+  }
+  // Closed range: start..end or start-end
   const range = v.match(/^([\d.]+[a-z]*)\s*(?:\.\.|-)\s*([\d.]+[a-z]*)$/)
   if (range) {
     const lo = parseSizeVal(range[1]), hi = parseSizeVal(range[2])
@@ -317,8 +350,8 @@ interface TermOpts {
   wholeWord: boolean; wildcards: boolean; regex: boolean;
   filesOnly: boolean; foldersOnly: boolean; quoted: boolean
 }
-const defaultOpts = (quoted: boolean): TermOpts => ({
-  path: false, caseSensitive: false, wholeFile: false, nowfn: false,
+const defaultOpts = (quoted: boolean, defaultPathMode = false): TermOpts => ({
+  path: defaultPathMode, caseSensitive: false, wholeFile: false, nowfn: false,
   wholeWord: false, wildcards: true, regex: false,
   filesOnly: false, foldersOnly: false, quoted,
 })
@@ -328,9 +361,9 @@ function fileExt(name: string): string {
   return idx > 0 ? name.slice(idx + 1).toLowerCase() : ''
 }
 
-function compileTerm(word: string, quoted: boolean): Expr | null {
+function compileTerm(word: string, quoted: boolean, defaultPathMode = false): CompiledExpr | null {
   let rest = word
-  const opts = defaultOpts(quoted)
+  const opts = defaultOpts(quoted, defaultPathMode)
   // Strip the modifier chain (in Everything, prefix modifiers apply to the following search term)
   let guard = 0
   while (!quoted && guard++ < 8) {
@@ -386,13 +419,13 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
         case 'ext': {
           // Include and exclusion lists: ext:png;!jpg matches png files except .jpg ones
           const parts = v.split(';').map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
-          const include = parts.filter((x) => !x.startsWith('!'))
-          const exclude = parts.filter((x) => x.startsWith('!')).map((x) => x.slice(1))
+          const include = new Set(parts.filter((x) => !x.startsWith('!')))
+          const exclude = new Set(parts.filter((x) => x.startsWith('!')).map((x) => x.slice(1)))
           test = (e) => {
             if (e.node.type !== 'file') return false
             const ext = fileExt(e.node.name)
-            if (exclude.includes(ext)) return false
-            return include.length === 0 || include.includes(ext)
+            if (exclude.has(ext)) return false
+            return include.size === 0 || include.has(ext)
           }
           break
         }
@@ -405,12 +438,22 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
           break
         }
         case 'startwith': case 'endwith': {
-          // Compile once to avoid constructing a new RegExp for every index entry
-          const flags = opts.caseSensitive ? '' : 'i'
-          const src = wildcardRegex(v.replace(/\//g, '\\'), false, opts.caseSensitive, opts.path).source
-          const re = new RegExp(fn === 'startwith' ? '^' + src : src + '$', flags)
-          const get = (e: IndexEntry) => opts.path ? e.node.path : e.node.name
-          test = (e) => re.test(get(e))
+          const raw = v.replace(/\//g, '\\')
+          if (!opts.wildcards || !/[*?]/.test(raw)) {
+            // Literal prefix/suffix uses the pre-lowercased index fields: zero allocation per entry
+            const lit = opts.caseSensitive ? raw : raw.toLowerCase()
+            const get = opts.caseSensitive
+              ? (e: IndexEntry) => opts.path ? e.node.path : e.node.name
+              : (e: IndexEntry) => opts.path ? e.lowerPath : e.lowerName
+            test = fn === 'startwith' ? (e) => get(e).startsWith(lit) : (e) => get(e).endsWith(lit)
+          } else {
+            // Compile once to avoid constructing a new RegExp for every index entry
+            const flags = opts.caseSensitive ? '' : 'i'
+            const src = wildcardRegex(raw, false, opts.caseSensitive, opts.path).source
+            const re = new RegExp(fn === 'startwith' ? '^' + src : src + '$', flags)
+            const get = (e: IndexEntry) => opts.path ? e.node.path : e.node.name
+            test = (e) => re.test(get(e))
+          }
           cost = COST.prefix
           break
         }
@@ -529,46 +572,47 @@ function compileTerm(word: string, quoted: boolean): Expr | null {
   }, cost)
 }
 
-// ===== Syntax analysis (recursive descent) =====
+// ===== Syntax analysis (recursive descent, compiles directly to predicates) =====
 class Parser {
   private toks: Tok[]
   private pos = 0
-  constructor(toks: Tok[]) { this.toks = toks }
+  private defaultPathMode: boolean
+  constructor(toks: Tok[], defaultPathMode = false) { this.toks = toks; this.defaultPathMode = defaultPathMode }
 
-  parse(): Expr | null {
+  parse(): CompiledExpr | null {
     if (!this.toks.length) return null
     const expr = this.parseOr()
     if (this.pos < this.toks.length) throw new QueryParseError('unmatched_paren')
     return expr
   }
   private peek(): Tok | undefined { return this.toks[this.pos] }
-  private parseOr(): Expr {
+  private parseOr(): CompiledExpr {
     const items = [this.parseAnd()]
     while (this.peek()?.type === 'or') { this.pos++; items.push(this.parseAnd()) }
-    return items.length === 1 ? items[0] : { kind: 'or', items }
+    return items.length === 1 ? items[0] : combine(items, 'or')
   }
-  private parseAnd(): Expr {
-    const items: Expr[] = []
+  private parseAnd(): CompiledExpr {
+    const items: CompiledExpr[] = []
     while (this.pos < this.toks.length) {
       const t = this.peek()!
       if (t.type === 'or' || t.type === 'rparen') break
       if (t.type === 'not') {
         this.pos++
         const item = this.parseUnary()
-        items.push({ kind: 'not', item, cost: item.cost })
+        items.push({ test: (e) => !item.test(e), cost: item.cost })
         continue
       }
       items.push(this.parseUnary())
     }
     if (!items.length) throw new QueryParseError('missing_term')
     // Run cheap predicates first so expensive regex/wildcard terms short-circuit early
-    if (items.length > 1) items.sort((a, b) => (a.cost ?? COST.wildcard) - (b.cost ?? COST.wildcard))
-    return items.length === 1 ? items[0] : { kind: 'and', items }
+    if (items.length > 1) items.sort((a, b) => a.cost - b.cost)
+    return items.length === 1 ? items[0] : combine(items, 'and')
   }
-  private parseUnary(): Expr {
+  private parseUnary(): CompiledExpr {
     const t = this.peek()
     if (!t) throw new QueryParseError('missing_term')
-    if (t.type === 'not') { this.pos++; return { kind: 'not', item: this.parseUnary() } }
+    if (t.type === 'not') { this.pos++; const item = this.parseUnary(); return { test: (e) => !item.test(e), cost: item.cost } }
     if (t.type === 'lparen') {
       this.pos++
       const inner = this.parseOr()
@@ -576,7 +620,10 @@ class Parser {
       this.pos++
       return inner
     }
-    if (t.type === 'word') { this.pos++; return compileTerm(t.value, t.quoted) || { kind: 'pred', test: () => true } }
+    if (t.type === 'word') {
+      this.pos++
+      return compileTerm(t.value, t.quoted, this.defaultPathMode) || { test: () => true, cost: COST.cheap }
+    }
     throw new QueryParseError('unexpected_op')
   }
 }
@@ -587,7 +634,7 @@ export interface CompiledQuery {
 }
 
 /** Parse and compile an Everything-style query; throws QueryParseError on syntax errors */
-export function compileEverythingQuery(input: string): CompiledQuery | null {
+export function compileEverythingQuery(input: string, defaultPathMode = false): CompiledQuery | null {
   const q = input.trim()
   if (!q) return null
 
@@ -597,28 +644,13 @@ export function compileEverythingQuery(input: string): CompiledQuery | null {
     const head = q.slice(0, rxPrefix[0].length - 'regex:'.length)
     const pattern = q.slice(rxPrefix[0].length).trim()
     const caseSensitive = /case:/i.test(head)
-    const usePath = /path:/i.test(head) && !/nopath:/i.test(head)
+    const usePath = /path:/i.test(head) ? true : /nopath:/i.test(head) ? false : defaultPathMode
     let re: RegExp
     try { re = new RegExp(pattern, caseSensitive ? '' : 'i') }
     catch { throw new QueryParseError(`invalid_regex:${pattern}`) }
     return { test: (e) => re.test(usePath ? e.node.path : e.node.name) }
   }
 
-  const ast = new Parser(tokenize(q)).parse()
-  if (!ast) return null
-  let limit: number | undefined
-  const collect = (x: Expr) => {
-    if (x.kind === 'and') x.items.forEach(collect)
-    else if (x.kind === 'pred' && x.count !== undefined) limit = x.count
-  }
-  collect(ast)
-  const evalExpr = (x: Expr, e: IndexEntry): boolean => {
-    switch (x.kind) {
-      case 'pred': return x.test(e)
-      case 'not': return !evalExpr(x.item, e)
-      case 'and': return x.items.every((i) => evalExpr(i, e))
-      case 'or': return x.items.some((i) => evalExpr(i, e))
-    }
-  }
-  return { test: (e) => evalExpr(ast, e), limit }
+  const expr = new Parser(tokenize(q), defaultPathMode).parse()
+  return expr ? { test: expr.test, limit: expr.count } : null
 }
