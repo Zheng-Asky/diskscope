@@ -48,10 +48,12 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
     const build = (node: FileNode, start: number, end: number, depth: number, hue: number) => {
       if (depth > maxDepth || end - start < 0.006) return
       const sub = (node.children || []).filter((n) => n.total > 0).sort((a, b) => b.total - a.total).slice(0, 40)
+      // Normalize against the retained children so truncated rings have no blank gaps.
+      const subTotal = sub.reduce((s, n) => s + n.total, 0) || 1
       let cursor = start
       const span = end - start
       for (const k of sub) {
-        const next = cursor + (k.total / (node.total || 1)) * span
+        const next = cursor + (k.total / subTotal) * span
         out.push({ node: k, start: cursor, end: next, depth, hue })
         build(k, cursor, next, depth + 1, hue)
         cursor = next
@@ -59,8 +61,9 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
     }
 
     let cursor = 0
+    const kidsTotal = kids.reduce((s, n) => s + n.total, 0) || 1
     kids.forEach((k, i) => {
-      const next = cursor + (k.total / (root.total || 1)) * Math.PI * 2
+      const next = cursor + (k.total / kidsTotal) * Math.PI * 2
       const hue = HUES[i % HUES.length]
       out.push({ node: k, start: cursor, end: next, depth: 0, hue })
       build(k, cursor, next, 1, hue)

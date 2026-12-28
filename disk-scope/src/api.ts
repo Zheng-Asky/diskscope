@@ -13,21 +13,11 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return tauriInvoke<T>(cmd, args)
 }
 
-let localToken: string | null = null
-
-async function ensureLocalToken(): Promise<string | null> {
-  if (localToken) return localToken
-  try {
-    const res = await fetch('/api/health')
-    if (!res.ok) return null
-    const data = await res.json()
-    localToken = typeof data.token === 'string' ? data.token : null
-    return localToken
-  } catch { return null }
-}
+// Injected by the Vite dev server from a user-local token file; never fetched over HTTP.
+declare const __DISKSCOPE_LOCAL_TOKEN__: string | undefined
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const token = await ensureLocalToken()
+  const token = typeof __DISKSCOPE_LOCAL_TOKEN__ === 'string' ? __DISKSCOPE_LOCAL_TOKEN__ : ''
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -115,8 +105,16 @@ export const api = {
       const r = await invoke<string>('check_risk', { path })
       return r === 'protected' ? 'protected' : 'safe'
     }
-    // Mirror the Rust safety rules in browser mode
-    const lower = path.toLowerCase().replace(/\//g, '\\')
+    // Mirror the Rust safety rules in browser mode, including lexical `..` resolution.
+    const s = path.trim().replace(/\//g, '\\')
+    if (!/^[A-Za-z]:\\/.test(s)) return 'protected'
+    const stack: string[] = [s.slice(0, 2)]
+    for (const part of s.slice(3).split('\\')) {
+      if (part === '' || part === '.') continue
+      if (part === '..') { if (stack.length > 1) stack.pop(); continue }
+      stack.push(part)
+    }
+    const lower = (stack.join('\\') + (s.endsWith('\\') ? '\\' : '')).toLowerCase()
     if (!/^[a-z]:\\/.test(lower)) return 'protected'
     const rest = lower.slice(3)
     const dirs = ['windows', 'program files', 'program files (x86)', 'programdata', 'users',

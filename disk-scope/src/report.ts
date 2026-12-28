@@ -78,7 +78,8 @@ export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): stri
     const label: Record<string, MessageKey> = { added: 'diff.added', grown: 'diff.grown', shrunk: 'diff.shrunk', removed: 'diff.removed' }
     h += `<h2>${esc(t('report.diff'))}</h2><table><thead><tr><th>${esc(t('report.kind'))}</th><th>${esc(t('report.name'))}</th><th>${esc(t('report.delta'))}</th><th>${esc(t('report.path'))}</th></tr></thead><tbody>`
     for (const e of diff.slice(0, 40)) {
-      h += `<tr><td><span class="badge ${e.kind}">${esc(t(label[e.kind]))}</span></td><td>${esc(e.name)}</td><td class="num">${e.delta > 0 ? '+' : ''}${fmt(Math.abs(e.delta))}</td><td style="font-size:11px;color:#6b7a90;word-break:break-all">${esc(e.path)}</td></tr>`
+      const cls = e.kind in label ? e.kind : 'removed'
+      h += `<tr><td><span class="badge ${cls}">${esc(t(label[e.kind] || 'diff.removed'))}</span></td><td>${esc(e.name)}</td><td class="num">${e.delta > 0 ? '+' : ''}${fmt(Math.abs(e.delta))}</td><td style="font-size:11px;color:#6b7a90;word-break:break-all">${esc(e.path)}</td></tr>`
     }
     if (!diff.length) h += `<tr><td colspan="4" style="color:#98a5b8">${esc(t('report.noChanges'))}</td></tr>`
     h += '</tbody></table>'

@@ -3,8 +3,13 @@
 
 // Electron prototype shell: embeds the scan service + loads the Vite frontend
 // When switching to Tauri, src/ needs no changes — only this shell and the scan engine are replaced.
-const { app, BrowserWindow, shell } = require('electron')
+const { app, BrowserWindow, session, shell } = require('electron')
 const path = require('node:path')
+
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+  "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+  "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*; " +
+  "object-src 'none'; base-uri 'self'"
 
 let server = null
 
@@ -34,16 +39,26 @@ function createWindow() {
   const devUrl = process.env.DISKSCOPE_URL || 'http://127.0.0.1:5173'
   win.loadURL(devUrl)
 
+  // Restrict in-window navigation to the local dev origin
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(devUrl)) e.preventDefault()
+  })
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const u = new URL(url)
-      if (u.protocol === 'https:' || u.protocol === 'http:') shell.openExternal(u.toString())
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && u.hostname) {
+        shell.openExternal(u.toString())
+      }
     } catch { /* reject malformed URLs */ }
     return { action: 'deny' }
   })
 }
 
 app.whenReady().then(() => {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } })
+  })
   startServer()
   createWindow()
   app.on('activate', () => {

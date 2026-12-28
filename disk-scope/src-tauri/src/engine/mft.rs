@@ -290,14 +290,37 @@ pub struct MftScanOutput {
     pub engine_label: String,
 }
 
+/// Remove excluded directories AND all their descendants, plus NTFS metadata system files.
+/// Dropping only the excluded directory records left their children orphaned, which were then
+/// attached to the drive root with fabricated paths (`C:\<filename>`).
+pub(crate) fn prune_excluded(entries: Vec<MftEntry>) -> Vec<MftEntry> {
+    let mut excluded: HashSet<u64> = entries.iter()
+        .filter(|e| (e.file_ref < 16 && e.file_ref != 5)
+            || (e.is_dir && super::walker::EXCLUDE.contains(&e.name.to_lowercase().as_str())))
+        .map(|e| e.file_ref)
+        .collect();
+    if excluded.is_empty() { return entries }
+    let mut children_by_parent: HashMap<u64, Vec<u64>> = HashMap::new();
+    for e in &entries {
+        children_by_parent.entry(e.parent_ref).or_default().push(e.file_ref);
+    }
+    let mut stack: Vec<u64> = excluded.iter().copied().collect();
+    while let Some(p) = stack.pop() {
+        if let Some(kids) = children_by_parent.get(&p) {
+            for &k in kids {
+                if excluded.insert(k) { stack.push(k) }
+            }
+        }
+    }
+    entries.into_iter().filter(|e| !excluded.contains(&e.file_ref)).collect()
+}
+
 /// Rebuild the directory tree from MFT records with cycle, depth, and child-count protection.
 fn build_tree(
     entries: Vec<MftEntry>, drive: &str, max_depth: usize, max_children: usize,
 ) -> (FileNode, Vec<TopFile>, Vec<DuplicateGroup>, u64, u64, bool) {
-    // Keep the same exclusion policy as the recursive fallback engine.
-    let entries: Vec<MftEntry> = entries.into_iter()
-        .filter(|e| !super::walker::EXCLUDE.contains(&e.name.to_lowercase().as_str()))
-        .collect();
+    // Apply the same exclusion policy as the recursive fallback engine, including descendants.
+    let entries = prune_excluded(entries);
     if entries.is_empty() {
         return (FileNode {
             id: drive.into(), name: drive.into(), path: drive.into(), node_type: "dir".into(),
@@ -348,16 +371,17 @@ fn build_tree(
     };
 
     let mut children_map: HashMap<u64, Vec<usize>> = HashMap::new();
+    let known: HashSet<u64> = entries.iter().map(|e| e.file_ref).collect();
+    let mut orphan_count = 0usize;
     for (i, e) in entries.iter().enumerate() {
         if i == root_idx || e.file_ref == e.parent_ref { continue }
+        if !known.contains(&e.parent_ref) {
+            // Parent record is missing from the MFT. Do not fabricate a drive-root path
+            // for an orphan; skip it and report truncation honestly.
+            orphan_count += 1;
+            continue;
+        }
         children_map.entry(e.parent_ref).or_default().push(i);
-    }
-    // Attach orphan records (parent missing from MFT) to the drive root so no data is lost.
-    let orphan_parent = entries[root_idx].file_ref;
-    let known: HashSet<u64> = entries.iter().map(|e| e.file_ref).collect();
-    for (i, e) in entries.iter().enumerate() {
-        if i == root_idx || e.file_ref == e.parent_ref || known.contains(&e.parent_ref) { continue }
-        children_map.entry(orphan_parent).or_default().push(i);
     }
 
     let mut visited = HashSet::new();
@@ -470,7 +494,7 @@ fn build_tree(
 
     let dir_count = entries.iter().filter(|e| e.is_dir).count() as u64;
     let file_count = root.file_count;
-    (root, top, dups, file_count, dir_count, truncated)
+    (root, top, dups, file_count, dir_count, truncated || orphan_count > 0)
 }
 
 /// MFT direct-read entry: returns full scan output including duration and truncation status.

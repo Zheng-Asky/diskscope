@@ -183,6 +183,13 @@ check('Syntax error returns error instead of silent literal match', (() => {
 check('Invalid brackets report an error', S.checkQuerySyntax('<abc') !== null, true)
 check('Valid syntax reports no error', S.checkQuerySyntax('<*.png | *.jpg>') === null, true)
 check('Single-node match agrees with index', S.matchNode(rootNode.children[1].children[0].children[0], c('report.docx')), true)
+check('parseSize rejects malformed numbers', [S.parseSize('1.2.3'), S.parseSize('.5mb'), S.parseSize('abc')], [0, 0, 0])
+check('parseSize accepts valid decimals', S.parseSize('1.5mb'), Math.round(1.5 * MB))
+check('Overly long regex reports syntax error', S.checkQuerySyntax('regex:' + 'a'.repeat(600)) !== null, true)
+check('Too many wildcards reports syntax error', S.checkQuerySyntax('*a'.repeat(40)) !== null, true)
+check('Collapsed consecutive wildcards remain valid', S.checkQuerySyntax('***report***') === null, true)
+check('Relative duration query compiles', S.checkQuerySyntax('dm:2hours') === null, true)
+check('Virtual aggregation nodes are excluded by criteria', S.matchNode(n('Other 3 items', 'c:\\data\\__others__', 0, now, 'virtual'), c('size:>=0')), false)
 
 // === Performance: exact full count over 50,000 index entries ===
 const bigEntries = []

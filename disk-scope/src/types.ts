@@ -23,7 +23,7 @@ export interface FileNode {
   id: string
   name: string
   path: string
-  type: 'dir' | 'file'
+  type: 'dir' | 'file' | 'virtual'
   size: number          // own size (file); 0 for directories
   total: number         // total size including subtree
   fileCount: number

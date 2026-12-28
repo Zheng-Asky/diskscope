@@ -3,22 +3,70 @@
 
 use crate::engine;
 use crate::models::*;
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
 /// Drive to scan after an elevated restart (consumed once)
 pub struct PendingScan(pub std::sync::Mutex<Option<String>>);
 
+/// Drive roots authorized by an actual scan; used to bound file-hash reads.
+static SCANNED_ROOTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn scanned_roots() -> &'static Mutex<HashSet<String>> {
+    SCANNED_ROOTS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub(crate) fn authorize_drive(drive: &str) {
+    if let Ok(d) = validate_drive(drive) {
+        if let Ok(mut set) = scanned_roots().lock() {
+            set.insert(format!("{}\\", d.to_ascii_lowercase()));
+        }
+    }
+}
+
+pub(crate) fn is_authorized_file(path: &str) -> bool {
+    // Reuse the cleanup safety boundary: normalized local path, no protected system
+    // directories, no junction/symlink components, no 8.3 short-name aliases.
+    let safe = match crate::cleanup::is_safe_to_delete(path) {
+        Ok(p) => p,
+        Err(_) => return false,
+    };
+    let lower = safe.to_string_lossy().to_lowercase().replace('/', "\\");
+    scanned_roots().lock().ok()
+        .map(|set| set.iter().any(|root| lower.starts_with(root.as_str())))
+        .unwrap_or(false)
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
-fn snapshot_dir() -> PathBuf {
-    let p = std::env::temp_dir().join("diskscope-snapshots");
-    if !p.exists() { let _ = fs::create_dir_all(&p); }
-    p
+/// Persist snapshots under %APPDATA%\DiskScope\snapshots (not %TEMP%, which gets cleaned).
+/// Copies legacy snapshots from %TEMP%\diskscope-snapshots once so existing libraries survive.
+pub(crate) fn snapshot_dir() -> PathBuf {
+    let dir = std::env::var("APPDATA")
+        .map(|p| PathBuf::from(p).join("DiskScope").join("snapshots"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("diskscope-snapshots"));
+    let _ = fs::create_dir_all(&dir);
+    let legacy = std::env::temp_dir().join("diskscope-snapshots");
+    if legacy != dir {
+        if let Ok(entries) = fs::read_dir(&legacy) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x == "json").unwrap_or(false) {
+                    if let Some(name) = p.file_name() {
+                        let target = dir.join(name);
+                        if !target.exists() { let _ = fs::copy(&p, &target); }
+                    }
+                }
+            }
+        }
+    }
+    dir
 }
 
 #[tauri::command]
@@ -101,12 +149,16 @@ pub fn list_drives() -> Vec<DriveInfo> {
 
 #[tauri::command]
 pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> ScanResult {
-    engine::scan(
+    let res = engine::scan(
         &drive,
         max_depth.unwrap_or(7),
         max_files.unwrap_or(500_000),
         max_children.unwrap_or(150),
-    )
+    );
+    if res.meta.drive.len() >= 2 {
+        authorize_drive(&res.meta.drive);
+    }
+    res
 }
 
 #[tauri::command]
@@ -283,7 +335,12 @@ pub fn check_risk(path: String) -> String {
 /// Exact content-hash dedupe (SHA-256, streaming file reads)
 #[tauri::command]
 pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
-    crate::hash::hash_duplicates(candidates)
+    // Only hash files under drives that were actually scanned and pass the safety boundary.
+    let filtered: Vec<DuplicateGroup> = candidates.into_iter().filter_map(|mut g| {
+        g.files.retain(|p| is_authorized_file(p));
+        if g.files.len() >= 2 { Some(g) } else { None }
+    }).collect();
+    crate::hash::hash_duplicates(filtered)
 }
 
 fn rand_suffix() -> String {
@@ -295,6 +352,10 @@ fn rand_suffix() -> String {
 #[tauri::command]
 pub fn configure_schedule(app: tauri::AppHandle, config: ScheduleConfig) -> bool {
     if config.enabled {
+        if validate_drive(&config.drive).is_err() {
+            crate::schedule::stop();
+            return false;
+        }
         crate::schedule::start(app, config);
     } else {
         crate::schedule::stop();

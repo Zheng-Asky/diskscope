@@ -140,13 +140,15 @@ pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) {
                 if now >= due {
                     let secs = now;
                     let result = engine::scan(&cfg.drive, 7, 500_000, 150);
-                    let id = format!("sched-{}-{:04x}", secs, (secs % 0xffff) as u16);
+                    let nanos = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+                    let id = format!("sched-{}-{:08x}-{:x}", secs, nanos, std::process::id());
                     let snap = Snapshot {
                         id: id.clone(), name: format!("Scheduled scan {}", secs),
                         created_at: secs * 1000, drive: Some(cfg.drive.clone()),
                         result: result.clone(),
                     };
-                    let dir = std::env::temp_dir().join("diskscope-snapshots");
+                    let dir = crate::commands::snapshot_dir();
                     let saved = std::fs::create_dir_all(&dir)
                         .and_then(|_| serde_json::to_string(&snap)
                             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)))

@@ -21,7 +21,8 @@ function download(content: string, filename: string, mime: string) {
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  // WebView2 may start the download asynchronously; delay URL revocation.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 export default function ReportPanel({ result, diff, onClose }: Props) {
@@ -35,7 +36,9 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
     setHtml(generateHtmlReport(result, diff || undefined))
   }, [result, diff])
 
-  const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  const d = new Date()
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  const timestamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}`
   const base = `DiskScope-${result.meta.drive.replace(':', '')}-${timestamp}`
 
   const exportHtml = () => {

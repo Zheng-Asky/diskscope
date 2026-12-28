@@ -128,14 +128,25 @@ function tokenize(s: string): Tok[] {
 
 // ===== Wildcard -> RegExp =====
 // Everything semantics: * matches 0+ chars (can cross \ in path mode); ? matches 1 char without crossing \;
-// segmentMode is used for trailing-\ folder-name scoping, where * does not cross \
+// segmentMode is used for trailing-\ folder-name scoping, where * does not cross \.
+// Bounds pattern size and collapses consecutive wildcards to avoid catastrophic backtracking on the UI thread.
+const MAX_WILDCARD_LEN = 512
+const MAX_WILDCARDS = 32
+const MAX_REGEX_LEN = 512
+
 function wildcardRegex(p: string, whole: boolean, caseSensitive: boolean, pathMode = false, segmentMode = false): RegExp {
+  if (p.length > MAX_WILDCARD_LEN) throw new QueryParseError('pattern_too_complex')
   let out = whole ? '^' : ''
+  let wildcards = 0
   for (let i = 0; i < p.length; i++) {
     const ch = p[i]
+    if (ch === '*' || ch === '?') {
+      wildcards++
+      if (wildcards > MAX_WILDCARDS) throw new QueryParseError('pattern_too_complex')
+    }
     if (ch === '*') {
-      if (p[i + 1] === '*') { out += '.*'; i++ }
-      else out += segmentMode ? '[^\\\\]*' : '.*'
+      while (p[i + 1] === '*') i++
+      out += segmentMode ? '[^\\\\]*' : '.*'
     } else if (ch === '?') {
       out += (pathMode || segmentMode) ? '[^\\\\]' : '.'
     } else {
@@ -270,9 +281,12 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
     // Relative durations take precedence over absolute date parsing (parseDateVal also accepts "2days")
     const da = parseRelativeDuration(a), db = parseRelativeDuration(b)
     if (!Number.isNaN(da) && !Number.isNaN(db)) {
-      const newest = Date.now() - Math.min(da, db)
-      const oldest = Date.now() - Math.max(da, db)
-      return (e) => e.node[field] >= oldest && e.node[field] <= newest
+      const newestAgo = Math.min(da, db), oldestAgo = Math.max(da, db)
+      // Evaluate relative to the current clock on every match so short windows stay live.
+      return (e) => {
+        const now = Date.now()
+        return e.node[field] >= now - oldestAgo && e.node[field] <= now - newestAgo
+      }
     }
     const lo = parseDateVal(a), hi = parseDateVal(b)
     if (!Number.isNaN(lo) && !Number.isNaN(hi)) return (e) => e.node[field] >= lo && e.node[field] <= hi + DAY_MS - 1
@@ -285,12 +299,11 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
   // With a comparison operator: dm:>1year = older than 1 year, dm:<7days = modified within the last 7 days
   const dur = parseRelativeDuration(raw)
   if (!Number.isNaN(dur)) {
-    const since = Date.now() - dur
-    if (!m) return (e) => e.node[field] >= since
+    if (!m) return (e) => e.node[field] >= Date.now() - dur
     switch (op) {
-      case '>': case '>=': return (e) => e.node[field] <= since
-      case '<': case '<=': return (e) => e.node[field] >= since
-      case '=': return (e) => Math.abs(e.node[field] - since) <= 3600000
+      case '>': case '>=': return (e) => e.node[field] <= Date.now() - dur
+      case '<': case '<=': return (e) => e.node[field] >= Date.now() - dur
+      case '=': return (e) => Math.abs(e.node[field] - (Date.now() - dur)) <= 3600000
       default: return () => false
     }
   }
@@ -535,6 +548,7 @@ function compileTerm(word: string, quoted: boolean, defaultPathMode = false): Co
   } else {
     let re: RegExp
     if (opts.regex) {
+      if (norm.length > MAX_REGEX_LEN) throw new QueryParseError('pattern_too_complex')
       try { re = new RegExp(norm, flags) }
       catch { throw new QueryParseError(`invalid_regex:${norm}`) }
       cost = COST.regex
@@ -645,6 +659,7 @@ export function compileEverythingQuery(input: string, defaultPathMode = false): 
     const pattern = q.slice(rxPrefix[0].length).trim()
     const caseSensitive = /case:/i.test(head)
     const usePath = /path:/i.test(head) ? true : /nopath:/i.test(head) ? false : defaultPathMode
+    if (pattern.length > MAX_REGEX_LEN) throw new QueryParseError('pattern_too_complex')
     let re: RegExp
     try { re = new RegExp(pattern, caseSensitive ? '' : 'i') }
     catch { throw new QueryParseError(`invalid_regex:${pattern}`) }

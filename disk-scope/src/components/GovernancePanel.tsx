@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FileNode, ScanResult, HashResult } from '../types'
 import { formatBytes, formatDate } from '../types'
 import { collectTempFiles, collectBigFiles, duplicateCleanupPaths } from '../governance'
+import { buildIndex } from '../search'
 import { api } from '../api'
 import { useI18n } from '../i18n'
 
@@ -30,6 +31,13 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
   const big = useMemo(() => collectBigFiles(result), [result])
   const temps = useMemo(() => collectTempFiles(result.root), [result])
 
+  // Reset hash verification whenever the underlying scan result changes (drive switch / rescan)
+  useEffect(() => {
+    setHashState(null)
+    setHashError('')
+    setHashing(false)
+  }, [result])
+
   // Keep the first item of each group by default
   useEffect(() => {
     const k: Record<string, string> = {}
@@ -39,27 +47,32 @@ export default function GovernancePanel({ result, onClose, onLocate, onCleanupPa
 
   const runHash = async () => {
     if (hashing || candidates.length === 0) return
+    const target = result
     setHashing(true); setHashError('')
     try {
       const res = await api.hashDuplicates(candidates)
-      setHashState(res)
+      if (target === result) setHashState(res)
     } catch (e) {
-      setHashError((e as Error).message)
-    } finally { setHashing(false) }
+      if (target === result) setHashError((e as Error).message)
+    } finally {
+      if (target === result) setHashing(false)
+    }
   }
 
   const dupPlan = duplicateCleanupPaths(activeDups, keep)
   const tempBytes = temps.reduce((s, x) => s + x.node.total, 0)
   const bigBytes = big.reduce((s, f) => s + f.size, 0)
 
-  // Find a node in the tree by path (for locating)
+  // Reuse the prebuilt search index for O(1) path lookup instead of walking the tree on every click
+  const nodeMap = useMemo(() => {
+    const m = new Map<string, FileNode>()
+    m.set(result.root.path.toLowerCase(), result.root)
+    for (const e of buildIndex(result.root).entries) m.set(e.lowerPath, e.node)
+    return m
+  }, [result])
+
   const locatePath = (path: string) => {
-    const find = (n: FileNode): FileNode | null => {
-      if (n.path === path) return n
-      if (n.children) for (const c of n.children) { const r = find(c); if (r) return r }
-      return null
-    }
-    const node = find(result.root)
+    const node = nodeMap.get(path.toLowerCase())
     if (node) onLocate(node)
   }
 

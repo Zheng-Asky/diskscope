@@ -28,6 +28,9 @@ export default function TrendPanel({ snapshots, drive, onClose, onLoad }: Props)
     .map((s) => ({ snap: s, bytes: s.result.meta.totalBytes, files: s.result.meta.fileCount, time: s.createdAt }))
     .sort((a, b) => a.time - b.time), [snapshots, drive])
 
+  // Reset the selected point when switching drives so the detail bar never shows another drive's snapshot
+  useEffect(() => { setSelectedIdx(null) }, [drive])
+
   // Select the latest point by default when data exists; keep the detail bar visible (do not auto-change after user picks)
   useEffect(() => {
     if (selectedIdx === null && points.length > 0) setSelectedIdx(points.length - 1)

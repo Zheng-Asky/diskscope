@@ -36,12 +36,13 @@ export default function InsightPanel({ selected, result, onCleanup, onLocate, on
             <div className="detail-grid">
               <span>{t('insight.used')}</span><b>{formatBytes(selected.total)}</b>
               <span>{t('insight.fileCount')}</span><b>{selected.fileCount.toLocaleString()}</b>
-              <span>{t('insight.type')}</span><b>{selected.type === 'dir' ? t('view.folder') : t('view.file')}</b>
+              <span>{t('insight.type')}</span><b>{selected.type === 'dir' ? t('view.folder') : selected.type === 'virtual' ? t('view.virtual') : t('view.file')}</b>
               <span>{t('view.modified')}</span><b>{formatDate(selected.mtime)}</b>
             </div>
             <div className="detail-actions">
               <button className="btn-sm" onClick={() => onLocate(selected)}>{t('insight.locate')}</button>
-              <button className="btn-sm danger" onClick={() => onCleanup([selected.path])}>{t('cleanup.add')}</button>
+              <button className="btn-sm danger" disabled={selected.type === 'virtual'}
+                onClick={() => onCleanup([selected.path])}>{t('cleanup.add')}</button>
             </div>
           </div>
         ) : (

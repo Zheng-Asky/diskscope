@@ -194,6 +194,8 @@ export default function App() {
   }, [drive, scanning, doScan])
 
   const drill = useCallback((n: FileNode) => {
+    // Virtual "Other N items" nodes aggregate hidden children: never drill into or open them.
+    if (n.type === 'virtual') { setSelected(n); return }
     if (n.type !== 'dir' || !n.children) {
       setSelected(n)
       api.openFile(n.path).catch((e: Error) => notify(t('insight.openFailed', { msg: e.message })))
@@ -250,12 +252,14 @@ export default function App() {
       if (e.key === 'Escape') {
         if (deleteTarget) { if (!deleting) setDeleteTarget(null); return }
         if (snapMenu) { setSnapMenu(null); return }
+        // A modal handles its own Escape; do not also navigate up in the background view.
+        if (showTrend || showGovernance || showReport || showSchedule) return
         goUp()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goUp, deleteTarget, deleting, snapMenu])
+  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule])
 
   const saveSnapshot = async () => {
     if (!result) return notify(t('side.scanFirst'))

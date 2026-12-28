@@ -20,6 +20,7 @@ export function localizeQueryError(code: string): string {
     missing_term: 'queryErr.missingTerm',
     missing_gt: 'queryErr.missingGt',
     unexpected_op: 'queryErr.unexpectedOp',
+    pattern_too_complex: 'queryErr.tooComplex',
   }
   return t(map[code] || 'queryErr.prefix', { msg: code })
 }
@@ -93,11 +94,14 @@ interface CachedQuery { at: number; compiled: CompiledQuery | null; error: strin
 const queryCache = new Map<string, CachedQuery>()
 const QUERY_CACHE_MAX = 64
 const QUERY_CACHE_TTL = 60000
+// Date queries embed relative time windows (today / 7days / thismonth); never reuse stale compiled closures.
+const DATE_QUERY = /\b(?:dm|dc|da|datemodified|datecreated|dateaccessed):/i
 
 function compileQueryCached(text: string, defaultPathMode: boolean): CachedQuery {
   const key = `${defaultPathMode ? '1' : '0'}\0${text}`
+  const cacheable = !DATE_QUERY.test(text)
   const hit = queryCache.get(key)
-  if (hit && Date.now() - hit.at < QUERY_CACHE_TTL) {
+  if (hit && cacheable && Date.now() - hit.at < QUERY_CACHE_TTL) {
     // Refresh recency so the cache behaves as true LRU
     queryCache.delete(key)
     queryCache.set(key, hit)
@@ -107,12 +111,15 @@ function compileQueryCached(text: string, defaultPathMode: boolean): CachedQuery
   let error: string | null = null
   try { compiled = compileEverythingQuery(text, defaultPathMode) }
   catch (e) { error = localizeQueryError((e as Error).message) }
+  if (!cacheable && hit) queryCache.delete(key)
   const entry: CachedQuery = { at: Date.now(), compiled, error }
-  if (queryCache.size >= QUERY_CACHE_MAX) {
-    const oldest = queryCache.keys().next().value
-    if (oldest !== undefined) queryCache.delete(oldest)
+  if (cacheable) {
+    if (queryCache.size >= QUERY_CACHE_MAX) {
+      const oldest = queryCache.keys().next().value
+      if (oldest !== undefined) queryCache.delete(oldest)
+    }
+    queryCache.set(key, entry)
   }
-  queryCache.set(key, entry)
   return entry
 }
 
@@ -129,6 +136,7 @@ export function compileCriteria(c: SearchCriteria): {
     error,
     test: (e) => {
       const n = e.node
+      if (n.type === 'virtual') return false
       if (c.filesOnly && n.type === 'dir') return false
       if (c.dirsOnly && n.type === 'file') return false
       if (c.category && n.category !== c.category) return false
@@ -210,7 +218,7 @@ export function matchNode(node: FileNode, c: SearchCriteria): boolean {
 
 // Parse human-readable size input such as "100MB" "1.5G" "500k" (1024-based, same as Everything)
 export function parseSize(input: string): number {
-  const m = input.trim().toLowerCase().match(/^([\d.]+)\s*(b|k|kb|m|mb|g|gb|t|tb)?$/)
+  const m = input.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|k|kb|m|mb|g|gb|t|tb)?$/)
   if (!m) return 0
   const num = parseFloat(m[1])
   if (!Number.isFinite(num)) return 0

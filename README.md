@@ -66,7 +66,7 @@ npm run tauri:dev
 # 4. Production build (outputs src-tauri/target/release/diskscope.exe)
 npm run tauri:build
 
-# 5. Search engine regression tests (84 assertions)
+# 5. Search engine regression tests (91 assertions)
 npm run test:search
 ```
 

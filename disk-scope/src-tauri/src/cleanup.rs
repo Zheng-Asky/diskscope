@@ -9,8 +9,12 @@ use std::collections::HashSet;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use windows::core::PCWSTR;
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Storage::FileSystem::{
-    GetDriveTypeW, GetFullPathNameW, GetVolumePathNameW, FILE_ATTRIBUTE_REPARSE_POINT,
+    CreateFileW, GetDriveTypeW, GetFinalPathNameByHandleW, GetFullPathNameW, GetVolumePathNameW,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GETFINALPATHNAMEBYHANDLE_FLAGS,
+    OPEN_EXISTING,
 };
 use windows::Win32::UI::Shell::{
     SHFileOperationW, SHFILEOPSTRUCTW, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
@@ -59,17 +63,18 @@ pub(crate) fn normalize_path(path: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(normalized))
 }
 
-/// Safety check: reject system-critical paths, drive roots, and non-normalized paths.
-pub(crate) fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
-    let safe_path = normalize_path(path)?;
-    let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
+/// Check protected system directories/files on a normalized lower-case Windows path.
+fn check_protected(lower: &str) -> Result<(), String> {
     let without_root = lower.trim_end_matches('\\');
 
     // Drive root (e.g. C:\) is protected
     if without_root.len() == 2 && without_root.ends_with(':') {
         return Err("Rejected: drive root cannot be deleted".into());
     }
-    if !lower.starts_with(|c: char| c.is_ascii_lowercase()) || lower.as_bytes().get(1) != Some(&b':') || lower.as_bytes().get(2) != Some(&b'\\') {
+    if !lower.starts_with(|c: char| c.is_ascii_lowercase())
+        || lower.as_bytes().get(1) != Some(&b':')
+        || lower.as_bytes().get(2) != Some(&b'\\')
+    {
         return Err("Rejected: not a normalized local drive path".into());
     }
 
@@ -80,6 +85,75 @@ pub(crate) fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
     }
     if !rest.contains('\\') && PROTECTED_ROOT_FILES.contains(&rest) {
         return Err(format!("Rejected: protected system file {}", rest));
+    }
+    Ok(())
+}
+
+/// Reject any reparse point (junction / symlink / mount point) along the path,
+/// including intermediate directories. GetFullPathNameW only resolves `..` lexically;
+/// SHFileOperationW follows junctions, so a link in an unprotected directory could
+/// otherwise reach a protected system folder.
+fn has_reparse_component(path: &Path) -> bool {
+    let s = path.to_string_lossy().replace('/', "\\");
+    let trimmed = s.trim_end_matches('\\');
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() < 3 { return false }
+    let mut i = 3usize; // after "C:\"
+    loop {
+        let prefix: String = chars[..i].iter().collect();
+        if let Ok(meta) = std::fs::symlink_metadata(Path::new(&prefix)) {
+            if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+                return true;
+            }
+        }
+        if i >= chars.len() { break }
+        match chars[i..].iter().position(|&c| c == '\\') {
+            Some(off) => i += off + 1,
+            None => i = chars.len(),
+        }
+    }
+    false
+}
+
+/// Resolve the final on-disk path (expands 8.3 short names and reparse points).
+/// Returns None when the handle cannot be opened; the reparse-component check still applies.
+fn resolved_final_path(path: &Path) -> Option<String> {
+    let wpath = wide(&path.to_string_lossy());
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(wpath.as_ptr()),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+    }.ok()?;
+    let mut buf = vec![0u16; 32768];
+    let len = unsafe { GetFinalPathNameByHandleW(handle, &mut buf, GETFINALPATHNAMEBYHANDLE_FLAGS(0)) };
+    unsafe { let _ = CloseHandle(handle); }
+    if len == 0 || len as usize >= buf.len() { return None }
+    let s = String::from_utf16_lossy(&buf[..len as usize]);
+    Some(s.strip_prefix(r"\\?\").unwrap_or(&s).to_string())
+}
+
+/// Safety check: reject system-critical paths, drive roots, reparse points,
+/// short-name aliases, and non-normalized paths.
+pub(crate) fn is_safe_to_delete(path: &str) -> Result<PathBuf, String> {
+    let safe_path = normalize_path(path)?;
+    let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
+    check_protected(&lower)?;
+
+    if has_reparse_component(&safe_path) {
+        return Err("Rejected: path contains a junction or symbolic link".into());
+    }
+    if let Some(final_path) = resolved_final_path(&safe_path) {
+        let final_lower = final_path.to_lowercase().replace('/', "\\");
+        check_protected(&final_lower)?;
+        if has_reparse_component(Path::new(&final_path)) {
+            return Err("Rejected: resolved path contains a junction or symbolic link".into());
+        }
     }
     Ok(safe_path)
 }
@@ -98,8 +172,8 @@ fn recycle_supported(path: &Path) -> bool {
 /// Move a single path to the Recycle Bin (FOF_ALLOWUNDO makes it recoverable when supported)
 fn move_to_recycle_bin(path: &PathBuf) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| format!("File does not exist: {}", e))?;
-    if meta.file_type().is_symlink() {
-        return Err("Rejected: symbolic links are not deleted".into());
+    if meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+        return Err("Rejected: symbolic links and junctions are not deleted".into());
     }
     // SHFileOperationW requires a double-null-terminated path list
     let mut p = path.to_string_lossy().encode_utf16().collect::<Vec<u16>>();

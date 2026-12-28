@@ -13,8 +13,36 @@ const PORT = Number(process.env.DISKSCOPE_PORT || 5188)
 const SNAPSHOT_DIR = path.join(__dirname, 'snapshots')
 const VERSION = '0.0.1'
 const MAX_BODY_BYTES = 256 * 1024 * 1024
-const LOCAL_TOKEN = process.env.DISKSCOPE_TOKEN || crypto.randomBytes(24).toString('hex')
+const TOKEN_FILE = path.join(__dirname, '..', 'node_modules', '.cache', 'diskscope-local-token')
 const allowedRoots = new Set()
+
+// Protected system locations, aligned with src-tauri/src/cleanup.rs.
+const PROTECTED_DIRS = new Set([
+  'windows', 'program files', 'program files (x86)', 'programdata', 'users',
+  'system volume information', '$recycle.bin', 'recovery', 'boot',
+  '$winreagent', 'windows.old', 'documents and settings', 'msocache',
+  'perflogs', '$sysreset',
+])
+const PROTECTED_ROOT_FILES = new Set([
+  'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp',
+  'bootmgr', 'bootmgr.efi', 'bootsect.bak', '$boot',
+])
+
+function loadOrCreateToken() {
+  if (process.env.DISKSCOPE_TOKEN) return process.env.DISKSCOPE_TOKEN
+  try {
+    const existing = fs.readFileSync(TOKEN_FILE, 'utf8').trim()
+    if (/^[a-f0-9]{32,}$/.test(existing)) return existing
+  } catch (_) { /* not created yet */ }
+  const token = crypto.randomBytes(24).toString('hex')
+  try {
+    fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true })
+    fs.writeFileSync(TOKEN_FILE, token, { mode: 0o600 })
+  } catch (_) { /* keep in-memory token */ }
+  return token
+}
+
+const LOCAL_TOKEN = loadOrCreateToken()
 
 function ensureSnapshotDir() {
   if (!fs.existsSync(SNAPSHOT_DIR)) fs.mkdirSync(SNAPSHOT_DIR, { recursive: true })
@@ -26,6 +54,10 @@ function isLocalOrigin(origin) {
     return (u.protocol === 'http:' || u.protocol === 'https:') &&
       ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(u.hostname)
   } catch (_) { return false }
+}
+
+function isLoopbackAddress(addr) {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1'
 }
 
 function json(req, res, code, data) {
@@ -81,10 +113,17 @@ function addAllowedRoot(drive) {
 function isAuthorizedPath(p) {
   if (typeof p !== 'string' || !p) return false
   const normalized = path.win32.resolve(p).toLowerCase()
+  if (!/^[a-z]:\\/.test(normalized)) return false
+  let inRoot = false
   for (const root of allowedRoots) {
-    if (normalized === root.slice(0, -1) || normalized.startsWith(root)) return true
+    if (normalized === root.slice(0, -1) || normalized.startsWith(root)) { inRoot = true; break }
   }
-  return false
+  if (!inRoot) return false
+  const rest = normalized.slice(3)
+  const first = rest.split('\\')[0]
+  if (PROTECTED_DIRS.has(first)) return false
+  if (!rest.includes('\\') && PROTECTED_ROOT_FILES.has(rest)) return false
+  return true
 }
 
 function compareSnapshots(a, b) {
@@ -128,12 +167,13 @@ function compareSnapshots(a, b) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`)
   const origin = req.headers.origin
+  if (!isLoopbackAddress(req.socket.remoteAddress)) return json(req, res, 403, { error: 'Forbidden remote address' })
   if (origin && !isLocalOrigin(origin)) return json(req, res, 403, { error: 'Forbidden origin' })
   if (req.method === 'OPTIONS') return json(req, res, 200, {})
 
   try {
     if (url.pathname === '/api/health') {
-      return json(req, res, 200, { ok: true, version: VERSION, engine: 'node-walk', token: LOCAL_TOKEN })
+      return json(req, res, 200, { ok: true, version: VERSION, engine: 'node-walk' })
     }
     if (url.pathname !== '/api/health' && req.headers['x-diskscope-token'] !== LOCAL_TOKEN) {
       return json(req, res, 401, { error: 'Missing or invalid local token' })
@@ -175,6 +215,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req, res)
       if (!body) return
       if (body.__parseError) return json(req, res, 400, { error: body.__parseError })
+      if (!body.result?.meta || !body.result?.root) {
+        return json(req, res, 400, { error: 'Invalid snapshot result' })
+      }
       const id = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
       const payload = {
         id,
@@ -277,7 +320,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`DiskScope scan server listening on http://127.0.0.1:${PORT}`)
-  console.log(`Local API token: ${LOCAL_TOKEN}`)
+  console.log('Local API token loaded from user-local token file (not exposed via /api/health)')
 })
 
 module.exports = { server }

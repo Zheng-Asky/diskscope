@@ -187,4 +187,40 @@ mod tests {
         let other = make_result("D:", 0, 0, &[]);
         assert!(crate::commands::diff_results(&a, &other).is_err());
     }
+
+    /// 2nd-round H1 regression: excluded directories and all their descendants must be pruned,
+    /// never reattached to the drive root with fabricated paths. NTFS metadata files are excluded too.
+    #[test]
+    fn test_mft_excluded_descendants_pruned() {
+        use crate::engine::mft::{prune_excluded, MftEntry};
+        let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
+            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0,
+        };
+        let entries = vec![
+            e(5, 5, "", true, 0),
+            e(100, 5, "$Recycle.Bin", true, 0),
+            e(101, 100, "S-1-5-21", true, 0),
+            e(102, 101, "secret.docx", false, 4096),
+            e(200, 5, "Work", true, 0),
+            e(201, 200, "node_modules", true, 0),
+            e(202, 201, "pkg.js", false, 512),
+            e(203, 200, "report.docx", false, 2048),
+            e(1, 5, "$MFT", false, 9999),
+        ];
+        let kept = prune_excluded(entries);
+        let names: Vec<&str> = kept.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, vec!["", "Work", "report.docx"]);
+    }
+
+    /// 2nd-round H3 regression: hash reads are bounded to authorized scanned drives
+    /// and pass the cleanup safety boundary.
+    #[test]
+    fn test_hash_path_authorization() {
+        crate::commands::authorize_drive("C:");
+        assert!(crate::commands::is_authorized_file("C:\\DiskScopeTestDir\\a.txt"));
+        assert!(!crate::commands::is_authorized_file("C:\\Windows\\System32\\config\\SAM"));
+        assert!(!crate::commands::is_authorized_file("C:\\DiskScopeTestDir\\..\\Windows\\win.ini"));
+        assert!(!crate::commands::is_authorized_file("C:\\pagefile.sys"));
+        assert!(!crate::commands::is_authorized_file("D:\\DiskScopeTestDir\\a.txt"));
+    }
 }

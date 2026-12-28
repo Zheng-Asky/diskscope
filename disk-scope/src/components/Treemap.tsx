@@ -168,7 +168,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
                   onSelect(r.node)
                 } else onSelect(r.node)
               }}
-              onDoubleClick={() => onDrill(r.node)}
+              onDoubleClick={() => { if (r.node.type !== 'virtual') onDrill(r.node) }}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onCleanup?.(r.node) }}
               onMouseEnter={() => setHoverIdx(i)}
               onMouseLeave={() => setHoverIdx(null)}
