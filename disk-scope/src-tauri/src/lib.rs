@@ -61,7 +61,7 @@ mod tests {
         let children: Vec<FileNode> = files.iter().map(|(name, size)| FileNode {
             id: (*name).into(), name: (*name).rsplit('\\').next().unwrap_or(*name).into(),
             path: (*name).into(), node_type: "file".into(), size: *size, total: *size,
-            file_count: 0, mtime: 0, category: FileCategory::Other, children: None,
+            file_count: 0, mtime: 0, atime: 0, category: FileCategory::Other, children: None,
         }).collect();
         ScanResult {
             meta: ScanMeta {
@@ -72,7 +72,7 @@ mod tests {
             root: FileNode {
                 id: drive.into(), name: drive.into(), path: format!("{}\\", drive),
                 node_type: "dir".into(), size: 0, total: root_total, file_count: children.len() as u64,
-                mtime: 0, category: FileCategory::Other, children: Some(children),
+                mtime: 0, atime: 0, category: FileCategory::Other, children: Some(children),
             },
             type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
         }
@@ -167,7 +167,6 @@ mod tests {
     fn test_schedule_next_due() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-        let offset = crate::schedule::local_time(now).offset_secs;
 
         let daily = ScheduleConfig {
             enabled: true, drive: "C:".into(), interval: "daily".into(),
@@ -176,6 +175,7 @@ mod tests {
         let due = crate::schedule::next_due(&daily, now, 0).unwrap();
         assert!(due > now);
         assert!(due <= now + 2 * 86400);
+        let offset = crate::schedule::local_time(due).offset_secs;
         let local = (due as i64 + offset).rem_euclid(86400);
         assert_eq!(local, 3 * 3600 + 15 * 60);
 
@@ -185,6 +185,7 @@ mod tests {
         };
         let due = crate::schedule::next_due(&weekly, now, 0).unwrap();
         assert!(due > now && due <= now + 8 * 86400);
+        let offset = crate::schedule::local_time(due).offset_secs;
         let days = (due as i64 + offset).div_euclid(86400);
         assert_eq!((days + 4).rem_euclid(7), 5, "weekly due must land on Friday");
         assert_eq!((due as i64 + offset).rem_euclid(86400), 23 * 3600 + 59 * 60);
@@ -194,6 +195,7 @@ mod tests {
         };
         let due = crate::schedule::next_due(&monthly, now, 0).unwrap();
         assert!(due > now && due <= now + 62 * 86400);
+        let offset = crate::schedule::local_time(due).offset_secs;
         let (_, _, dom) = crate::schedule::civil_from_days((due as i64 + offset).div_euclid(86400));
         assert!(dom == 31 || dom == 30 || dom == 29 || dom == 28, "clamped month end");
 
@@ -238,7 +240,7 @@ mod tests {
     fn test_mft_excluded_descendants_pruned() {
         use crate::engine::mft::{prune_excluded, MftEntry};
         let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
-            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0,
+            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0, atime: 0,
         };
         let entries = vec![
             e(5, 5, "", true, 0),
@@ -262,7 +264,7 @@ mod tests {
         use crate::models::FileCategory;
         let dummy = FileNode {
             id: "C:\\a.txt".into(), name: "a.txt".into(), path: "C:\\a.txt".into(),
-            node_type: "file".into(), size: 10, total: 10, file_count: 1, mtime: 0,
+            node_type: "file".into(), size: 10, total: 10, file_count: 1, mtime: 0, atime: 0,
             category: FileCategory::Other, children: None,
         };
         let v = crate::engine::make_virtual_node("C:\\", vec![dummy.clone(), dummy]);
@@ -270,6 +272,30 @@ mod tests {
         assert_eq!(v.id, v.path);
         assert_eq!(v.node_type, "virtual");
         assert_eq!(v.total, 20);
+    }
+
+    /// Small-file aggregation keeps directory totals while hiding tiny files behind a virtual node.
+    #[test]
+    fn test_small_file_aggregation() {
+        let f = |name: &str, size: u64| FileNode {
+            id: format!("C:\\{}", name), name: name.into(), path: format!("C:\\{}", name),
+            node_type: "file".into(), size, total: size, file_count: 1, mtime: 0, atime: 0,
+            category: FileCategory::Other, children: None,
+        };
+        let mut root = FileNode {
+            id: "C:\\".into(), name: "C:".into(), path: "C:\\".into(),
+            node_type: "dir".into(), size: 0, total: 1024 + 20, file_count: 3,
+            mtime: 0, atime: 0, category: FileCategory::Other,
+            children: Some(vec![f("a.tmp", 10), f("b.tmp", 10), f("big.bin", 1024)]),
+        };
+        crate::engine::aggregate_small_files(&mut root, 100);
+        let kids = root.children.as_ref().unwrap();
+        assert_eq!(kids.len(), 2);
+        let v = kids.iter().find(|c| c.node_type == "virtual").unwrap();
+        assert_eq!(v.total, 20);
+        assert_eq!(v.file_count, 2);
+        assert!(v.path.contains("__others__"));
+        assert_eq!(root.total, 1044);
     }
 
     /// Scheduler must reject unknown or out-of-range intervals rather than idling forever.

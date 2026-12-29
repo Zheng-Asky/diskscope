@@ -18,13 +18,15 @@ interface Props {
   hoverPath?: string | null
   onHoverPath?: (path: string | null) => void
   onCleanup?: (n: FileNode) => void
+  multiSelectedIds?: Set<string>
+  onToggleMultiSelect?: (n: FileNode, additive: boolean) => void
 }
 
 const ROW_H = 27
 const VIEW_H = 172 // lower-area (200px) - tree-head (28px)
 
 export default function TreeList({ node, onSelect, onDrill, selectedId, filterCategory, criteria,
-  hoverPath, onHoverPath, onCleanup }: Props) {
+  hoverPath, onHoverPath, onCleanup, multiSelectedIds, onToggleMultiSelect }: Props) {
   const { t } = useI18n()
   const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
@@ -81,9 +83,12 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
             return (
               <div
                 key={n.id}
-                className={`tree-row ${selectedId === n.id ? 'selected' : ''}${hovered ? ' hovered' : ''}${dim ? ' dim' : ''}`}
+                className={`tree-row ${selectedId === n.id || multiSelectedIds?.has(n.id) ? 'selected' : ''}${hovered ? ' hovered' : ''}${dim ? ' dim' : ''}`}
                 style={{ position: 'absolute', top: (start + i) * ROW_H, left: 0, right: 0, height: ROW_H }}
-                onClick={() => onSelect(n)}
+                onClick={(e) => {
+                  if ((e.ctrlKey || e.metaKey || e.shiftKey) && onToggleMultiSelect) { onToggleMultiSelect(n, true); return }
+                  onSelect(n)
+                }}
                 onDoubleClick={() => onDrill(n)}
                 onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}
                 onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(n); onHoverPath?.(n.path) }}

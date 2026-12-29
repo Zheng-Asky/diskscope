@@ -6,6 +6,21 @@ import { t } from './i18n'
 import { generateHtmlReport, generateCsvReport } from './report'
 import policy from '../shared/policy.json'
 
+export interface AppSettings {
+  exclude: string[]
+  snapshotRetention: number
+  auditLogEnabled: boolean
+  theme: 'dark' | 'light' | 'system'
+  agingDays: number
+  minNodeSize: number
+  tempExtensions: string[]
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  exclude: [], snapshotRetention: 50, auditLogEnabled: true,
+  theme: 'dark', agingDays: 180, minNodeSize: 0, tempExtensions: [],
+}
+
 // Dual mode: Tauri desktop uses IPC invoke; browser dev mode uses HTTP
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -223,16 +238,15 @@ export const api = {
     return config.enabled // Browser mode simulates scheduling on the frontend only
   },
 
-  getSettings: async (): Promise<{ exclude: string[]; snapshotRetention: number; auditLogEnabled: boolean }> => {
+  getSettings: async (): Promise<AppSettings> => {
     if (isTauri()) return invoke('get_settings')
     try {
       const raw = localStorage.getItem('diskscope.settings')
-      return raw ? JSON.parse(raw) : { exclude: [], snapshotRetention: 50, auditLogEnabled: true }
-    } catch { return { exclude: [], snapshotRetention: 50, auditLogEnabled: true } }
+      return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS }
+    } catch { return { ...DEFAULT_SETTINGS } }
   },
 
-  saveSettings: async (settings: { exclude: string[]; snapshotRetention: number; auditLogEnabled: boolean })
-    : Promise<{ exclude: string[]; snapshotRetention: number; auditLogEnabled: boolean }> => {
+  saveSettings: async (settings: AppSettings): Promise<AppSettings> => {
     if (isTauri()) return invoke('save_settings', { settings })
     return settings
   },

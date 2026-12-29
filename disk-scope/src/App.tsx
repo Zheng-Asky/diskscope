@@ -2,7 +2,7 @@
 // Licensed under the MIT License (see LICENSE).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from './api'
+import { api, DEFAULT_SETTINGS, type AppSettings } from './api'
 import type { DriveInfo, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult } from './types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from './types'
 import { EMPTY_CRITERIA, buildIndex, type SearchCriteria, type SearchIndex } from './search'
@@ -59,6 +59,15 @@ export default function App() {
   const [current, setCurrent] = useState<FileNode | null>(null)
   const [breadcrumb, setBreadcrumb] = useState<FileNode[]>([])
   const [selected, setSelected] = useState<FileNode | null>(null)
+  const [multiSelected, setMultiSelected] = useState<FileNode[]>([])
+  const multiIds = useMemo(() => new Set(multiSelected.map((n) => n.id)), [multiSelected])
+  const toggleMultiSelect = useCallback((n: FileNode, additive: boolean) => {
+    if (!additive) { setMultiSelected([n]); return }
+    setMultiSelected((prev) => prev.some((x) => x.id === n.id)
+      ? prev.filter((x) => x.id !== n.id) : [...prev, n])
+  }, [])
+  const boxSelect = useCallback((nodes: FileNode[]) => setMultiSelected(nodes), [])
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [hoverPath, setHoverPath] = useState<string | null>(null)
   const [hoverCategory, setHoverCategory] = useState<FileCategory | null>(null)
   const [filterCategory, setFilterCategory] = useState<FileCategory | null>(null)
@@ -131,6 +140,7 @@ export default function App() {
     let cancelled = false
     let unlisten: (() => void) | null = null
     loadDrives(); loadSnapshots()
+    api.getSettings().then((s) => { if (!cancelled) setSettings({ ...DEFAULT_SETTINGS, ...(s || {}) }) }).catch(() => {})
     api.isAdmin().then((v) => { if (!cancelled) setIsAdmin(v) }).catch(() => {})
     api.undoCount().then((n) => { if (!cancelled) setUndoCount(n) }).catch(() => {})
     // After an elevated restart: read the --scan argument and start scanning
@@ -150,11 +160,23 @@ export default function App() {
     return () => { cancelled = true; if (unlisten) unlisten() }
   }, [loadDrives, loadSnapshots, notify, t])
 
+  // Apply theme (dark / light / follow system) to the root CSS variables.
+  useEffect(() => {
+    const root = document.documentElement
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      root.dataset.theme = settings.theme === 'system' ? (mq.matches ? 'dark' : 'light') : settings.theme
+    }
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [settings.theme])
+
   // Switch partition: show cached result immediately if available, otherwise reset to the initial state
   const switchDrive = useCallback((d: string) => {
     if (!d || d === drive) return
     setDrive(d)
-    setDiff(null); setSelected(null); setHoverPath(null); setHoverCategory(null); setFilterCategory(null)
+    setDiff(null); setSelected(null); setMultiSelected([]); setHoverPath(null); setHoverCategory(null); setFilterCategory(null)
     setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
     setError('')
     const cached = resultCache.current[d]
@@ -191,7 +213,7 @@ export default function App() {
       }
     }
 
-    setScanning(true); setScanProgress(null); setError(''); setDiff(null); setHoverPath(null); setHoverCategory(null)
+    setScanning(true); setScanProgress(null); setError(''); setDiff(null); setMultiSelected([]); setHoverPath(null); setHoverCategory(null)
     try {
       const data = await api.scanAsync(d, (p) => setScanProgress({
         phase: p.phase, files: p.files, bytes: p.bytes, elapsedMs: p.elapsedMs,
@@ -231,6 +253,7 @@ export default function App() {
     setCurrent(n)
     setBreadcrumb((b) => b.some((x) => x.path === n.path) ? b : [...b, n])
     setSelected(null)
+    setMultiSelected([])
     setFilterCategory(null)
   }, [notify, t])
 
@@ -238,6 +261,7 @@ export default function App() {
     setBreadcrumb((b) => b.slice(0, idx + 1))
     setCurrent(breadcrumb[idx])
     setSelected(null)
+    setMultiSelected([])
   }
 
   const goUp = useCallback(() => {
@@ -245,6 +269,8 @@ export default function App() {
       if (b.length <= 1) return b
       const next = b.slice(0, -1)
       setCurrent(next[next.length - 1])
+      setSelected(null)
+      setMultiSelected([])
       return next
     })
   }, [])
@@ -294,6 +320,11 @@ export default function App() {
         void doUndo()
         return
       }
+      if (e.altKey && e.key === 'ArrowLeft' && !showTrend && !showGovernance && !showReport && !showSchedule && !showSettings && !showCleanup && !showHelp) {
+        e.preventDefault()
+        goUp()
+        return
+      }
       if (e.key === '/') { e.preventDefault(); setShowSearch(true); window.setTimeout(() => searchRef.current?.focus(), 0) }
       if (e.key === 'Escape') {
         if (deleteTarget) { if (!deleting) setDeleteTarget(null); return }
@@ -326,7 +357,7 @@ export default function App() {
         resultCache.current[snapDrive] = snap.result
       }
       setResult(snap.result); setCurrent(snap.result.root)
-      setBreadcrumb([snap.result.root]); setSelected(null); setDiff(null)
+      setBreadcrumb([snap.result.root]); setSelected(null); setMultiSelected([]); setDiff(null)
       setHoverPath(null); setHoverCategory(null); setFilterCategory(null)
       setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
       notify(t('side.snapshotLoaded', { name: snap.name }))
@@ -603,6 +634,17 @@ export default function App() {
             {result && <span className="crumb-meta">{result.meta.fileCount.toLocaleString()} {t('view.files')} · {formatBytes(usedBytes)}</span>}
           </div>
 
+          {multiSelected.length > 1 && (
+            <div className="multi-bar">
+              <span>{t('view.multiSelected', {
+                n: multiSelected.length,
+                size: formatBytes(multiSelected.reduce((s, n) => s + n.total, 0)),
+              })}</span>
+              <button className="btn btn-sm" onClick={() => { addCleanup(multiSelected); setMultiSelected([]) }}>{t('cleanup.add')}</button>
+              <button className="btn btn-sm" onClick={() => setMultiSelected([])}>{t('view.clearSelection')}</button>
+            </div>
+          )}
+
           {showSearch && result && (
             <SearchPanel root={result.root} index={searchIndex || undefined} criteria={criteria}
               onCriteriaChange={setCriteria} onLocate={locate} onDrill={drill}
@@ -657,11 +699,13 @@ export default function App() {
             ) : view === 'treemap' ? (
               <Treemap root={current || result.root} onSelect={setSelected} onDrill={drill}
                 selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
-                filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])} />
+                filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])}
+                multiSelectedIds={multiIds} onToggleMultiSelect={toggleMultiSelect} onBoxSelect={boxSelect} />
             ) : view === 'block' ? (
               <BlockView root={current || result.root} onSelect={setSelected} onDrill={drill}
                 selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
-                filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])} />
+                filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])}
+                multiSelectedIds={multiIds} onToggleMultiSelect={toggleMultiSelect} />
             ) : (
               <Sunburst root={current || result.root} onSelect={setSelected} onDrill={drill}
                 selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
@@ -687,7 +731,8 @@ export default function App() {
             <TreeList node={current || result?.root || { id: '', name: '', path: '', type: 'dir', size: 0, total: 0, fileCount: 0, mtime: 0, category: 'other', children: [] }}
               onSelect={setSelected} onDrill={drill} selectedId={selected?.id}
               hoverPath={hoverPath} onHoverPath={onHoverPath}
-              filterCategory={filterCategory} criteria={criteria} onCleanup={(n) => addCleanup([n])} />
+              filterCategory={filterCategory} criteria={criteria} onCleanup={(n) => addCleanup([n])}
+              multiSelectedIds={multiIds} onToggleMultiSelect={toggleMultiSelect} />
             <TypeLegend stats={result?.typeStats || []} active={filterCategory}
               hoverCategory={hoveredCategory} onHoverCategory={setHoverCategory} onToggle={setFilterCategory} />
           </div>
@@ -704,7 +749,7 @@ export default function App() {
         </main>
 
         <aside className="insight-side">
-          <InsightPanel selected={selected} result={result}
+          <InsightPanel selected={selected} result={result} agingDays={settings.agingDays}
             onOpenGovernance={() => setShowGovernance(true)}
             onCleanup={(paths) => {
               // Find matching nodes in the search index (covers paths pruned from the visible tree)
@@ -744,7 +789,7 @@ export default function App() {
       )}
 
       {showGovernance && result && (
-        <GovernancePanel result={result} index={searchIndex || undefined}
+        <GovernancePanel result={result} index={searchIndex || undefined} tempExtensions={settings.tempExtensions}
           onClose={() => setShowGovernance(false)}
           onLocate={locate} onCleanupPaths={addCleanupByPath} />
       )}
@@ -759,7 +804,11 @@ export default function App() {
       )}
 
       {showSettings && (
-        <SettingsPanel onClose={() => setShowSettings(false)} onSaved={notify} />
+        <SettingsPanel onClose={() => setShowSettings(false)} onSaved={notify}
+          onApplied={(next) => {
+            setSettings(next)
+            if (next.minNodeSize !== settings.minNodeSize && result) notify(t('settings.rescanHint'))
+          }} />
       )}
 
       {showHelp && (

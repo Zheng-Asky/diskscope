@@ -111,6 +111,7 @@ function walk(dir, depth, ctx, maxDepth, maxFiles) {
     total: 0,
     fileCount: 0,
     mtime: 0,
+    atime: 0,
     category: 'other',
     children: [],
   }
@@ -134,6 +135,7 @@ function walk(dir, depth, ctx, maxDepth, maxFiles) {
         node.total += child.total
         node.fileCount += child.fileCount
         node.mtime = Math.max(node.mtime, child.mtime)
+        node.atime = Math.max(node.atime, child.atime || 0)
       }
     } else if (ent.isFile()) {
       let st
@@ -143,6 +145,7 @@ function walk(dir, depth, ctx, maxDepth, maxFiles) {
       }
       const ext = path.extname(ent.name)
       const cat = categorize(ext)
+      const atime = st.atimeMs || st.mtimeMs
       const file = {
         id: full,
         name: ent.name,
@@ -152,12 +155,14 @@ function walk(dir, depth, ctx, maxDepth, maxFiles) {
         total: st.size,
         fileCount: 1,
         mtime: st.mtimeMs,
+        atime,
         category: cat,
       }
       node.children.push(file)
       node.total += st.size
       node.fileCount++
       node.mtime = Math.max(node.mtime, st.mtimeMs)
+      node.atime = Math.max(node.atime, atime)
       ctx.fileCount++
       ctx.totalBytes += st.size
 
@@ -166,7 +171,7 @@ function walk(dir, depth, ctx, maxDepth, maxFiles) {
       ctx.typeStats.set(cat, t)
 
       if (st.size >= 50 * 1024 * 1024) {
-        ctx.topFiles.push({ path: full, name: ent.name, size: st.size, category: cat, mtime: st.mtimeMs })
+        ctx.topFiles.push({ path: full, name: ent.name, size: st.size, category: cat, mtime: st.mtimeMs, atime })
       }
       if (st.size >= 1024 * 1024) {
         if (!ctx.bySize.has(st.size)) ctx.bySize.set(st.size, [])
@@ -193,6 +198,7 @@ function prune(node, maxChildren) {
       total: rest.reduce((s, c) => s + c.total, 0),
       fileCount: rest.reduce((s, c) => s + c.fileCount, 0),
       mtime: 0,
+      atime: 0,
       category: 'other',
       children: [],
     })

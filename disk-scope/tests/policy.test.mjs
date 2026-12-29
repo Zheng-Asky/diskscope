@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(os.tmpdir(), `diskscope-policy-${process.pid}.mjs`)
 await build({
   stdin: {
-    contents: `export { api } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateCleanupLogCsv } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'`,
+    contents: `export { api } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles } from './src/governance.ts'`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -106,5 +106,26 @@ try {
 } finally {
   rmSync(tmpDir, { recursive: true, force: true })
 }
+
+// Phase 2: JSON report and report templates.
+const diff = [{ path: 'C:\\a.txt', name: 'a.txt', kind: 'added', delta: 2048, before: 0, after: 2048 }]
+const json = JSON.parse(M.generateJsonReport(result, diff))
+assert.equal(json.format, 'diskscope-report')
+assert.deepEqual(json.diff, diff)
+const compact = M.generateHtmlReport(result, diff, 'compact')
+const diffOnly = M.generateHtmlReport(result, diff, 'diff')
+assert.ok(compact.includes('+2.0 KB') && compact.includes('Top'))
+assert.ok(diffOnly.includes('+2.0 KB') && !diffOnly.includes('typeDist'))
+assert.ok(M.generateHtmlReport(result, undefined, 'diff').includes('Top'), 'diff template falls back to standard without a diff')
+
+// Phase 2: aging analysis uses real atime and configurable temp extensions.
+const now = Date.now()
+const old = { id: 'C:\\old.dat', name: 'old.dat', path: 'C:\\old.dat', type: 'file', size: 2 * 1024 * 1024, total: 2 * 1024 * 1024, fileCount: 1, mtime: now - 10 * 86400000, atime: now - 400 * 86400000, category: 'other' }
+const fresh = { id: 'C:\\fresh.dat', name: 'fresh.dat', path: 'C:\\fresh.dat', type: 'file', size: 3 * 1024 * 1024, total: 3 * 1024 * 1024, fileCount: 1, mtime: now - 400 * 86400000, atime: now - 86400000, category: 'other' }
+const customTemp = { id: 'C:\\data\\x.zzcache', name: 'x.zzcache', path: 'C:\\data\\x.zzcache', type: 'file', size: 1024, total: 1024, fileCount: 1, mtime: now, atime: now, category: 'other' }
+const phase2Root = { ...result.root, children: [old, fresh, customTemp] }
+assert.deepEqual(M.collectAgingFiles(phase2Root, 180).map((x) => x.name), ['old.dat'])
+assert.equal(M.collectTempFiles(phase2Root).length, 0)
+assert.equal(M.collectTempFiles(phase2Root, { extensions: ['zzcache'] })[0].node.name, 'x.zzcache')
 
 console.log('✅ All shared policy assertions passed')

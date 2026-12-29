@@ -39,8 +39,11 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #e8eef6; font-size: 11px; color: #98a5b8; }
 @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; padding: 0; max-width: none; } }`
 
-export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): string {
+export type ReportTemplate = 'standard' | 'compact' | 'diff'
+
+export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[], template: ReportTemplate = 'standard'): string {
   const locale = getLocale()
+  const mode = template === 'diff' && !diff ? 'standard' : template
   let h = `<!DOCTYPE html><html lang="${locale}"><head><meta charset="UTF-8"><title>${esc(t('report.docTitle'))}</title><style>`
   h += CSS + '</style></head><body><div class="page">'
   h += `<h1>${esc(t('report.docTitle'))}</h1>`
@@ -61,20 +64,24 @@ export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): stri
   }
   h += '</div>'
 
-  h += `<h2>${esc(t('report.typeDist'))}</h2><table><thead><tr><th>${esc(t('report.type'))}</th><th>${esc(t('report.used'))}</th><th>${esc(t('report.files'))}</th><th style="width:40%">${esc(t('report.ratio'))}</th></tr></thead><tbody>`
-  const total = result.typeStats.reduce((s, x) => s + x.bytes, 0)
-  for (const s of result.typeStats) {
-    const pct = total ? (s.bytes / total) * 100 : 0
-    h += `<tr><td>${esc(t(`category.${s.category}` as MessageKey) || s.category)}</td><td class="num">${fmt(s.bytes)}</td><td class="num">${s.count}</td><td><span class="bar" style="width:${Math.max(1, pct * 2)}px"></span>${pct.toFixed(1)}%</td></tr>`
-  }
-  h += '</tbody></table>'
+  if (mode !== 'diff') {
+    if (mode === 'standard') {
+      h += `<h2>${esc(t('report.typeDist'))}</h2><table><thead><tr><th>${esc(t('report.type'))}</th><th>${esc(t('report.used'))}</th><th>${esc(t('report.files'))}</th><th style="width:40%">${esc(t('report.ratio'))}</th></tr></thead><tbody>`
+      const total = result.typeStats.reduce((s, x) => s + x.bytes, 0)
+      for (const s of result.typeStats) {
+        const pct = total ? (s.bytes / total) * 100 : 0
+        h += `<tr><td>${esc(t(`category.${s.category}` as MessageKey) || s.category)}</td><td class="num">${fmt(s.bytes)}</td><td class="num">${s.count}</td><td><span class="bar" style="width:${Math.max(1, pct * 2)}px"></span>${pct.toFixed(1)}%</td></tr>`
+      }
+      h += '</tbody></table>'
+    }
 
-  h += `<h2>${esc(t('report.topFiles'))}</h2><table><thead><tr><th>#</th><th>${esc(t('report.name'))}</th><th>${esc(t('view.size'))}</th><th>${esc(t('report.path'))}</th></tr></thead><tbody>`
-  for (const [i, f] of result.topFiles.slice(0, 20).entries()) {
-    h += `<tr><td>${i + 1}</td><td>${esc(f.name)}</td><td class="num">${fmt(f.size)}</td><td style="font-size:11px;color:#6b7a90;word-break:break-all">${esc(f.path)}</td></tr>`
+    h += `<h2>${esc(t('report.topFiles'))}</h2><table><thead><tr><th>#</th><th>${esc(t('report.name'))}</th><th>${esc(t('view.size'))}</th><th>${esc(t('report.path'))}</th></tr></thead><tbody>`
+    for (const [i, f] of result.topFiles.slice(0, mode === 'compact' ? 10 : 20).entries()) {
+      h += `<tr><td>${i + 1}</td><td>${esc(f.name)}</td><td class="num">${fmt(f.size)}</td><td style="font-size:11px;color:#6b7a90;word-break:break-all">${esc(f.path)}</td></tr>`
+    }
+    if (!result.topFiles.length) h += `<tr><td colspan="4" style="color:#98a5b8">${esc(t('report.noBig'))}</td></tr>`
+    h += '</tbody></table>'
   }
-  if (!result.topFiles.length) h += `<tr><td colspan="4" style="color:#98a5b8">${esc(t('report.noBig'))}</td></tr>`
-  h += '</tbody></table>'
 
   if (diff) {
     const label: Record<string, MessageKey> = { added: 'diff.added', grown: 'diff.grown', shrunk: 'diff.shrunk', removed: 'diff.removed' }
@@ -89,6 +96,21 @@ export function generateHtmlReport(result: ScanResult, diff?: DiffEntry[]): stri
 
   h += `<div class="footer">${esc(t('report.footer'))}</div></div></body></html>`
   return h
+}
+
+/** Structured machine-readable export with the same sections as the standard report. */
+export function generateJsonReport(result: ScanResult, diff?: DiffEntry[]): string {
+  return JSON.stringify({
+    format: 'diskscope-report',
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    locale: getLocale(),
+    meta: result.meta,
+    typeStats: result.typeStats,
+    topFiles: result.topFiles,
+    duplicateGroups: result.duplicateGroups,
+    ...(diff ? { diff } : {}),
+  }, null, 2)
 }
 
 function csvCell(v: string | number): string {

@@ -76,15 +76,30 @@ pub(crate) struct LocalTime {
 pub(crate) fn local_time(utc_secs: u64) -> LocalTime {
     #[cfg(windows)]
     {
+        use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
         use windows::Win32::System::SystemInformation::GetLocalTime;
-        let st = unsafe { GetLocalTime() };
+        use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+        // Convert the requested UTC epoch (not necessarily "now") through the OS timezone
+        // database so DST offsets are correct for any instant.
+        let ticks = (utc_secs as u128 + 11644473600u128) * 10_000_000;
+        let ft = FILETIME {
+            dwLowDateTime: ticks as u32,
+            dwHighDateTime: (ticks >> 32) as u32,
+        };
+        let mut utc = SYSTEMTIME::default();
+        let mut st = SYSTEMTIME::default();
+        let converted = unsafe {
+            FileTimeToSystemTime(&ft, &mut utc).is_ok()
+                && SystemTimeToTzSpecificLocalTime(None, &utc, &mut st).is_ok()
+        };
+        if !converted { st = unsafe { GetLocalTime() } }
         let days = days_from_civil(st.wYear as i64, st.wMonth as u64, st.wDay as u64);
         let as_utc = (days * 86400) + (st.wHour as i64 * 3600) + (st.wMinute as i64 * 60) + st.wSecond as i64;
         LocalTime { days, offset_secs: as_utc - utc_secs as i64 }
     }
     #[cfg(not(windows))]
     {
-        // Non-Windows test hosts use UTC; Windows builds use GetLocalTime above.
+        // Non-Windows test hosts use UTC; Windows builds use the timezone database above.
         let t = utc_secs as i64;
         let days = t.div_euclid(86400);
         LocalTime { days, offset_secs: 0 }

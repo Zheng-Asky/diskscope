@@ -52,6 +52,9 @@ pub struct FileNode {
     pub total: u64,
     pub file_count: u64,
     pub mtime: u64,
+    /// Last access time (Unix ms). Absent in snapshots created before Phase 2.
+    #[serde(default)]
+    pub atime: u64,
     pub category: FileCategory,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<FileNode>>,
@@ -96,6 +99,8 @@ pub struct TopFile {
     pub size: u64,
     pub category: FileCategory,
     pub mtime: u64,
+    #[serde(default)]
+    pub atime: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

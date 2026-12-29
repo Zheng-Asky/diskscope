@@ -15,12 +15,13 @@ type Tab = 'dup' | 'big' | 'temp'
 interface Props {
   result: ScanResult
   index?: SearchIndex
+  tempExtensions?: string[]
   onClose: () => void
   onLocate: (n: FileNode) => void
   onCleanupPaths: (paths: string[], bytes: number) => void
 }
 
-export default function GovernancePanel({ result, index, onClose, onLocate, onCleanupPaths }: Props) {
+export default function GovernancePanel({ result, index, tempExtensions, onClose, onLocate, onCleanupPaths }: Props) {
   const { t } = useI18n()
   const [tab, setTab] = useState<Tab>('dup')
   const [keep, setKeep] = useState<Record<string, string>>({})
@@ -32,7 +33,7 @@ export default function GovernancePanel({ result, index, onClose, onLocate, onCl
   const candidates = result.duplicateGroups || []
   const activeDups = hashState ? hashState.groups : candidates
   const big = useMemo(() => collectBigFiles(result), [result])
-  const temps = useMemo(() => collectTempFiles(result.root), [result])
+  const temps = useMemo(() => collectTempFiles(result.root, { extensions: tempExtensions }), [result, tempExtensions])
 
   // Reset hash verification whenever the underlying scan result changes (drive switch / rescan)
   useEffect(() => {

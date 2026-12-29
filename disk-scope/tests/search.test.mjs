@@ -191,6 +191,19 @@ check('Collapsed consecutive wildcards remain valid', S.checkQuerySyntax('***rep
 check('Relative duration query compiles', S.checkQuerySyntax('dm:2hours') === null, true)
 check('Virtual aggregation nodes are excluded by criteria', S.matchNode(n('Other 3 items', 'c:\\data\\__others__', 0, now, 'virtual'), c('size:>=0')), false)
 
+// === Phase 2: real last-access time (da:) distinct from modified time (dm:) ===
+const atimeNode = n('accessed.dat', 'c:\\data\\accessed.dat', MB, now - 2 * DAY)
+atimeNode.atime = now - 400 * DAY
+const modOnlyNode = n('modified.dat', 'c:\\data\\modified.dat', MB, now - 400 * DAY)
+modOnlyNode.atime = now - DAY
+const ageIndex = S.buildIndex(d('C:', 'c:', [atimeNode, modOnlyNode]))
+const ageNames = (q) => S.searchIndex(ageIndex, c(q)).map((h) => h.node.name).sort()
+check('da:>1year uses atime, not mtime', ageNames('da:>1year'), ['accessed.dat'])
+check('dm:>1year uses mtime, not atime', ageNames('dm:>1year'), ['modified.dat'])
+check('da:7days uses recent atime', ageNames('da:7days'), ['modified.dat'])
+const legacy = n('legacy.dat', 'c:\\data\\legacy.dat', MB, now - 400 * DAY)
+check('da: falls back to mtime on legacy snapshots without atime', S.matchNode(legacy, c('da:>1year')), true)
+
 // === Performance: exact full count over 50,000 index entries ===
 const bigEntries = []
 for (let i = 0; i < 50000; i++) {

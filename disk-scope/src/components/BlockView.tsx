@@ -24,11 +24,13 @@ interface Props {
   filterCategory?: string | null
   onHoverPath?: (path: string | null) => void
   onCleanup?: (n: FileNode) => void
+  multiSelectedIds?: Set<string>
+  onToggleMultiSelect?: (n: FileNode, additive: boolean) => void
 }
 
 // Block view: equal-sized cells sorted by size, color-coded by type/directory, hover shows share
 export default function BlockView({ root, onSelect, onDrill, selectedId, hoverPath, filterCategory,
-  onHoverPath, onCleanup }: Props) {
+  onHoverPath, onCleanup, multiSelectedIds, onToggleMultiSelect }: Props) {
   const { t } = useI18n()
   const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
   const tipRef = useRef<HTMLDivElement>(null)
@@ -65,7 +67,7 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, hoverPa
           const isDir = n.type === 'dir'
           const idx = CATEGORY_COLOR_INDEX[n.category]
           const pct = (n.total / total) * 100
-          const isActive = selectedId === n.id
+          const isActive = selectedId === n.id || !!multiSelectedIds?.has(n.id)
           const dim = filterCategory && !isDir && n.category !== filterCategory
           const hovered = hoverPath === n.path
           const hue = isDir ? hueOf(n.name, i) : null
@@ -73,7 +75,10 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, hoverPa
             <button
               key={n.id}
               className={`block-card ${isActive ? 'active' : ''}${hovered ? ' hovered' : ''}${dim ? ' dim' : ''}`}
-              onClick={() => onSelect(n)}
+              onClick={(e) => {
+                if ((e.ctrlKey || e.metaKey || e.shiftKey) && onToggleMultiSelect) { onToggleMultiSelect(n, true); return }
+                onSelect(n)
+              }}
               onDoubleClick={() => onDrill(n)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}
               onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(n); onHoverPath?.(n.path) }}

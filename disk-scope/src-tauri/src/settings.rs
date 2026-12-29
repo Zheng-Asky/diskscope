@@ -18,10 +18,24 @@ pub struct AppSettings {
     /// Whether successful cleanup batches are appended to the audit log.
     #[serde(default = "default_true")]
     pub audit_log_enabled: bool,
+    /// UI theme: "dark" | "light" | "system".
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    /// Files older than this many days (by last access) are reported as aging in Insights.
+    #[serde(default = "default_aging_days")]
+    pub aging_days: u32,
+    /// Files smaller than this many bytes are aggregated into a virtual node per folder (0 = disabled).
+    #[serde(default)]
+    pub min_node_size: u64,
+    /// Additional file extensions flagged as temporary files (without leading dot).
+    #[serde(default)]
+    pub temp_extensions: Vec<String>,
 }
 
 fn default_retention() -> usize { 50 }
 fn default_true() -> bool { true }
+fn default_theme() -> String { "dark".into() }
+fn default_aging_days() -> u32 { 180 }
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -29,6 +43,10 @@ impl Default for AppSettings {
             exclude: Vec::new(),
             snapshot_retention: default_retention(),
             audit_log_enabled: true,
+            theme: default_theme(),
+            aging_days: default_aging_days(),
+            min_node_size: 0,
+            temp_extensions: Vec::new(),
         }
     }
 }

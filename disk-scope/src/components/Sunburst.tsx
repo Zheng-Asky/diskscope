@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FileNode } from '../types'
 import { formatBytes } from '../types'
 import { useI18n } from '../i18n'
@@ -41,10 +41,24 @@ const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130, 5, 255]
 export default function Sunburst({ root, onSelect, onDrill, selectedId, hoverPath, onHoverPath, onCleanup }: Props) {
   const { t } = useI18n()
   const [hoverId, setHoverId] = useState<string | null>(null)
+  const [zoom, setZoom] = useState(1)
+  const svgRef = useRef<SVGSVGElement>(null)
   // Position the floating card via DOM ref so mouse movement never re-renders all arcs.
   const mouseRef = useRef<{ x: number; y: number } | null>(null)
   const tipRef = useRef<SVGGElement>(null)
   const W = 560, H = 560, cx = W / 2, cy = H / 2
+
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      setZoom((z) => Math.min(4, Math.max(1, z * (e.deltaY < 0 ? 1.15 : 1 / 1.15))))
+    }
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => svg.removeEventListener('wheel', onWheel)
+  }, [])
+  useEffect(() => { setZoom(1) }, [root])
   const tipTransform = (x: number, y: number) =>
     `translate(${Math.min(x + 14, W - 200)}, ${Math.max(12, y - 12)})`
   const maxDepth = 3
@@ -87,7 +101,10 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, hoverPat
 
   return (
     <div className="sunburst-wrap">
-      <svg viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label={t('view.sunburst')}
+      {zoom > 1.01 && (
+        <button className="btn btn-sm viz-reset" onClick={() => setZoom(1)}>{t('view.fit')}</button>
+      )}
+      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label={t('view.sunburst')}
         onMouseLeave={() => { mouseRef.current = null; setHoverId(null); onHoverPath?.(null) }}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
@@ -107,6 +124,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, hoverPat
           {centerNode.fileCount.toLocaleString()} {t('view.files')}
         </text>}
 
+        <g transform={`translate(${cx} ${cy}) scale(${zoom}) translate(${-cx} ${-cy})`}>
         {arcs.map((a) => {
           const r0 = ring + a.depth * ring * 0.82
           const r1 = r0 + ring * 0.78 - 3
@@ -151,6 +169,7 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, hoverPat
             </text>
           )
         })}
+        </g>
 
         {/* Floating hover card following the pointer: folder name + size */}
         {hovered && mouseRef.current && (

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ScanResult, DiffEntry, CleanupLogEntry } from '../types'
 import { formatBytes, formatDate } from '../types'
-import { generateHtmlReport, generateCsvReport, generateCleanupLogCsv } from '../report'
+import { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv, type ReportTemplate } from '../report'
 import { api } from '../api'
 import { useI18n, type MessageKey } from '../i18n'
 import { useEscape } from '../useEscape'
@@ -31,6 +31,7 @@ function download(content: string, filename: string, mime: string): number {
 export default function ReportPanel({ result, diff, onClose }: Props) {
   const { t } = useI18n()
   const [tab, setTab] = useState<'report' | 'audit'>('report')
+  const [template, setTemplate] = useState<ReportTemplate>('standard')
   const [html, setHtml] = useState('')
   const [busy, setBusy] = useState(false)
   const [logs, setLogs] = useState<CleanupLogEntry[]>([])
@@ -46,8 +47,8 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
 
   // Generate reports in the frontend so HTML / CSV always match the current UI language
   useEffect(() => {
-    setHtml(generateHtmlReport(result, diff || undefined))
-  }, [result, diff])
+    setHtml(generateHtmlReport(result, diff || undefined, template))
+  }, [result, diff, template])
 
   useEffect(() => {
     if (tab === 'audit') api.cleanupLog().then(setLogs).catch(() => setLogs([]))
@@ -59,7 +60,11 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const base = `DiskScope-${result.meta.drive.replace(':', '')}-${timestamp}`
 
   const exportHtml = () => {
-    triggerDownload(html, `${base}.html`, 'text/html;charset=utf-8')
+    triggerDownload(html, `${base}-${template}.html`, 'text/html;charset=utf-8')
+  }
+
+  const exportJson = () => {
+    triggerDownload(generateJsonReport(result, diff || undefined), `${base}.json`, 'application/json;charset=utf-8')
   }
 
   const exportCsv = async () => {
@@ -101,9 +106,16 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
           <div className="report-actions">
             {tab === 'report' ? (
               <>
+                <select className="sp-input sp-small" aria-label={t('report.template')} value={template}
+                  onChange={(e) => setTemplate(e.target.value as ReportTemplate)}>
+                  <option value="standard">{t('report.tplStandard')}</option>
+                  <option value="compact">{t('report.tplCompact')}</option>
+                  <option value="diff" disabled={!diff}>{t('report.tplDiff')}</option>
+                </select>
                 <button className="btn btn-sm" onClick={exportHtml} disabled={!html}>{t('report.exportHtml')}</button>
                 <button className="btn btn-sm" onClick={exportPdf} disabled={!html}>{t('report.printPdf')}</button>
                 <button className="btn btn-sm" onClick={exportCsv} disabled={busy}>{busy ? t('report.generating') : t('report.exportCsv')}</button>
+                <button className="btn btn-sm" onClick={exportJson}>{t('report.exportJson')}</button>
               </>
             ) : (
               <>

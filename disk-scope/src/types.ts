@@ -29,6 +29,7 @@ export interface FileNode {
   total: number         // total size including subtree
   fileCount: number
   mtime: number
+  atime?: number       // last access time (Unix ms); absent in legacy snapshots
   category: FileCategory
   children?: FileNode[]
 }
@@ -56,7 +57,7 @@ export interface ScanResult {
   meta: ScanMeta
   root: FileNode
   typeStats: { category: FileCategory; bytes: number; count: number }[]
-  topFiles: { path: string; name: string; size: number; category: FileCategory; mtime: number }[]
+  topFiles: { path: string; name: string; size: number; category: FileCategory; mtime: number; atime?: number }[]
   duplicateGroups: { hash: string; size: number; files: string[] }[]
 }
 

@@ -3,28 +3,23 @@
 
 import { useEffect, useState } from 'react'
 import policy from '../../shared/policy.json'
-import { api } from '../api'
+import { api, DEFAULT_SETTINGS, type AppSettings } from '../api'
 import { useI18n } from '../i18n'
 import { useEscape } from '../useEscape'
-
-export interface AppSettings {
-  exclude: string[]
-  snapshotRetention: number
-  auditLogEnabled: boolean
-}
 
 interface Props {
   onClose: () => void
   onSaved: (message: string) => void
+  onApplied?: (settings: AppSettings) => void
 }
 
-const DEFAULT: AppSettings = { exclude: [], snapshotRetention: 50, auditLogEnabled: true }
 const KEY = 'diskscope.settings'
 
-export default function SettingsPanel({ onClose, onSaved }: Props) {
+export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
   const { t } = useI18n()
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT)
-  const [text, setText] = useState('')
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
+  const [excludeText, setExcludeText] = useState('')
+  const [tempText, setTempText] = useState('')
   const [saving, setSaving] = useState(false)
   useEscape(onClose)
 
@@ -32,9 +27,10 @@ export default function SettingsPanel({ onClose, onSaved }: Props) {
     let cancelled = false
     api.getSettings().then((s) => {
       if (cancelled) return
-      const next = { ...DEFAULT, ...(s || {}) }
+      const next = { ...DEFAULT_SETTINGS, ...(s || {}) }
       setSettings(next)
-      setText((next.exclude || []).join('\n'))
+      setExcludeText((next.exclude || []).join('\n'))
+      setTempText((next.tempExtensions || []).join(', '))
     }).catch(() => {})
     return () => { cancelled = true }
   }, [])
@@ -42,20 +38,58 @@ export default function SettingsPanel({ onClose, onSaved }: Props) {
   const save = async () => {
     setSaving(true)
     try {
-      const exclude = text.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)
-      const next: AppSettings = { ...settings, exclude }
+      const exclude = excludeText.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)
+      const tempExtensions = tempText.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
+      const next: AppSettings = { ...settings, exclude, tempExtensions }
       await api.saveSettings(next)
       try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* ignore */ }
+      onApplied?.(next)
       onSaved(t('settings.saved'))
       onClose()
     } finally { setSaving(false) }
   }
+
+  const num = (v: string, max: number) => Math.min(max, Math.max(0, Number(v) || 0))
 
   return (
     <div className="modal-mask" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>{t('settings.title')}</h3>
         <p>{t('settings.desc')}</p>
+
+        <div className="settings-row">
+          <label className="settings-label">{t('settings.theme')}
+            <select className="sp-input sp-small" value={settings.theme}
+              onChange={(e) => setSettings((s) => ({ ...s, theme: e.target.value as AppSettings['theme'] }))}>
+              <option value="dark">{t('settings.themeDark')}</option>
+              <option value="light">{t('settings.themeLight')}</option>
+              <option value="system">{t('settings.themeSystem')}</option>
+            </select>
+          </label>
+          <label className="settings-label">{t('settings.aging')}
+            <input type="number" min={1} max={3650} className="sp-input sp-small" value={settings.agingDays}
+              onChange={(e) => setSettings((s) => ({ ...s, agingDays: num(e.target.value, 3650) || 1 }))} />
+          </label>
+        </div>
+
+        <div className="settings-row">
+          <label className="settings-label">{t('settings.minNodeSize')}
+            <input type="number" min={0} max={1048576} className="sp-input sp-small" value={Math.round(settings.minNodeSize / 1024)}
+              onChange={(e) => setSettings((s) => ({ ...s, minNodeSize: num(e.target.value, 1048576) * 1024 }))} />
+          </label>
+          <label className="settings-label">{t('settings.retention')}
+            <input type="number" min={0} max={500} className="sp-input sp-small" value={settings.snapshotRetention}
+              onChange={(e) => setSettings((s) => ({ ...s, snapshotRetention: num(e.target.value, 500) }))} />
+          </label>
+        </div>
+
+        <div className="settings-row">
+          <label className="sched-check">
+            <input type="checkbox" checked={settings.auditLogEnabled}
+              onChange={(e) => setSettings((s) => ({ ...s, auditLogEnabled: e.target.checked }))} />
+            {t('settings.audit')}
+          </label>
+        </div>
 
         <div className="settings-block">
           <label className="settings-label">{t('settings.baseExclude')}</label>
@@ -66,20 +100,14 @@ export default function SettingsPanel({ onClose, onSaved }: Props) {
 
         <div className="settings-block">
           <label className="settings-label">{t('settings.exclude')}</label>
-          <textarea className="settings-textarea" rows={3} value={text}
-            onChange={(e) => setText(e.target.value)} placeholder={t('settings.excludeHint')} />
+          <textarea className="settings-textarea" rows={2} value={excludeText}
+            onChange={(e) => setExcludeText(e.target.value)} placeholder={t('settings.excludeHint')} />
         </div>
 
-        <div className="settings-row">
-          <label className="settings-label">{t('settings.retention')}
-            <input type="number" min={0} max={500} className="sp-input sp-small" value={settings.snapshotRetention}
-              onChange={(e) => setSettings((s) => ({ ...s, snapshotRetention: Math.min(500, Math.max(0, +e.target.value)) }))} />
-          </label>
-          <label className="sched-check">
-            <input type="checkbox" checked={settings.auditLogEnabled}
-              onChange={(e) => setSettings((s) => ({ ...s, auditLogEnabled: e.target.checked }))} />
-            {t('settings.audit')}
-          </label>
+        <div className="settings-block">
+          <label className="settings-label">{t('settings.tempExtensions')}</label>
+          <textarea className="settings-textarea" rows={2} value={tempText}
+            onChange={(e) => setTempText(e.target.value)} placeholder={t('settings.tempHint')} />
         </div>
 
         <div className="modal-actions">

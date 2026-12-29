@@ -3,21 +3,25 @@
 
 import type { FileNode, ScanResult } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
+import { collectAgingFiles } from '../governance'
 import { useI18n } from '../i18n'
 
 interface Props {
   selected: FileNode | null
   result: ScanResult | null
+  agingDays?: number
   onCleanup: (paths: string[]) => void
   onLocate: (n: FileNode) => void
   onOpenGovernance: () => void
 }
 
-export default function InsightPanel({ selected, result, onCleanup, onLocate, onOpenGovernance }: Props) {
+export default function InsightPanel({ selected, result, agingDays = 180, onCleanup, onLocate, onOpenGovernance }: Props) {
   const { t } = useI18n()
   const top = result?.topFiles.slice(0, 6) || []
   const dups = result?.duplicateGroups.slice(0, 4) || []
   const dupBytes = dups.reduce((s, g) => s + g.size * (g.files.length - 1), 0)
+  const aging = result ? collectAgingFiles(result.root, agingDays) : []
+  const agingBytes = aging.reduce((s, n) => s + n.total, 0)
 
   return (
     <div className="insight">
@@ -38,6 +42,7 @@ export default function InsightPanel({ selected, result, onCleanup, onLocate, on
               <span>{t('insight.fileCount')}</span><b>{selected.fileCount.toLocaleString()}</b>
               <span>{t('insight.type')}</span><b>{selected.type === 'dir' ? t('view.folder') : selected.type === 'virtual' ? t('view.virtual') : t('view.file')}</b>
               <span>{t('view.modified')}</span><b>{formatDate(selected.mtime)}</b>
+              <span>{t('view.accessed')}</span><b>{formatDate(selected.atime || selected.mtime)}</b>
             </div>
             <div className="detail-actions">
               <button className="btn-sm" onClick={() => onLocate(selected)}>{t('insight.locate')}</button>
@@ -75,6 +80,27 @@ export default function InsightPanel({ selected, result, onCleanup, onLocate, on
             </div>
           ))}
           {dups.length === 0 && <div className="insight-empty">{t('insight.noDups')}</div>}
+        </div>
+      </section>
+
+      <section className="insight-section">
+        <div className="insight-title insight-link">
+          {t('insight.aging', { days: agingDays })}
+          <button className="badge badge-warn" disabled={aging.length === 0}
+            onClick={() => onCleanup(aging.map((n) => n.path))}>
+            {t('gov.reclaimable', { size: formatBytes(agingBytes) })} ›
+          </button>
+        </div>
+        <div className="mini-list">
+          {aging.slice(0, 6).map((n) => (
+            <div className="mini-row" key={n.path} title={`${n.path}\n${t('view.accessed')}: ${formatDate(n.atime || n.mtime)}`}
+              onClick={() => onLocate(n)} style={{ cursor: 'pointer' }}>
+              <i className={`dot c-series-${CATEGORY_COLOR_INDEX[n.category]}`} />
+              <span className="mini-name">{n.name}</span>
+              <span className="mini-size">{formatBytes(n.total)}</span>
+            </div>
+          ))}
+          {aging.length === 0 && <div className="insight-empty">{t('insight.noAging')}</div>}
         </div>
       </section>
 

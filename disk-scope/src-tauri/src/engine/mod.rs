@@ -71,8 +71,38 @@ pub(crate) fn make_virtual_node(path: &str, rest: Vec<FileNode>) -> FileNode {
     FileNode {
         id: id.clone(), name: format!("Other {} items", n), path: id,
         node_type: "virtual".into(), size: 0, total: rest_total,
-        file_count: rest_files, mtime: 0, category: FileCategory::Other,
+        file_count: rest_files, mtime: 0, atime: 0, category: FileCategory::Other,
         children: Some(Vec::new()),
+    }
+}
+
+/// Aggregate files smaller than `min_bytes` inside each directory into one virtual node.
+/// Directory totals and volume-wide statistics are unchanged; virtual nodes are excluded from
+/// cleanup and search. Called with the user-configured threshold (0 = disabled).
+pub(crate) fn aggregate_small_files(node: &mut FileNode, min_bytes: u64) {
+    if min_bytes == 0 { return }
+    if let Some(ref mut kids) = node.children {
+        let mut small: Vec<FileNode> = Vec::new();
+        let mut kept: Vec<FileNode> = Vec::new();
+        for c in kids.drain(..) {
+            if c.node_type == "file" && c.total < min_bytes { small.push(c) }
+            else { kept.push(c) }
+        }
+        if small.len() >= 2 {
+            let bytes: u64 = small.iter().fold(0, |s, c| s.saturating_add(c.total));
+            let files: u64 = small.iter().fold(0, |s, c| s.saturating_add(c.file_count));
+            let n = small.len();
+            let id = format!("{}\\__small__::__others__", node.path.trim_end_matches('\\'));
+            kept.push(FileNode {
+                id: id.clone(), name: format!("Small files ({})", n), path: id,
+                node_type: "virtual".into(), size: 0, total: bytes, file_count: files,
+                mtime: 0, atime: 0, category: FileCategory::Other, children: Some(Vec::new()),
+            });
+        } else {
+            kept.extend(small);
+        }
+        *kids = kept;
+        for c in kids.iter_mut() { aggregate_small_files(c, min_bytes) }
     }
 }
 
@@ -91,7 +121,7 @@ fn empty_result(drive: &str) -> ScanResult {
         },
         root: FileNode {
             id: drive.into(), name: drive.into(), path: drive.into(),
-            node_type: "dir".into(), size: 0, total: 0, file_count: 0, mtime: 0,
+            node_type: "dir".into(), size: 0, total: 0, file_count: 0, mtime: 0, atime: 0,
             category: FileCategory::Other, children: Some(Vec::new()),
         },
         type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
@@ -112,7 +142,7 @@ pub fn scan_with_progress(
     };
     let mft_result = mft::scan_mft_control(&drive, max_files, max_depth, max_children, control.clone(), &emit);
 
-    match mft_result {
+    let mut result = match mft_result {
         Ok(out) => {
             if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
             // MFT succeeded: recompute category stats from the tree
@@ -131,7 +161,7 @@ pub fn scan_with_progress(
             type_stats.sort_by(|a, b| b.bytes.cmp(&a.bytes));
             emit("building-tree", out.file_count, out.root.total);
 
-            Some(ScanResult {
+            ScanResult {
                 meta: ScanMeta {
                     drive: drive.clone(), scanned_at: now_ms(), duration_ms: out.duration_ms,
                     file_count: out.file_count, dir_count: out.dir_count,
@@ -140,7 +170,7 @@ pub fn scan_with_progress(
                 },
                 root: out.root, type_stats, top_files: out.top_files,
                 duplicate_groups: out.duplicate_groups,
-            })
+            }
         }
         Err(_mft_err) => {
             if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
@@ -148,7 +178,7 @@ pub fn scan_with_progress(
             let (root, top_files, duplicate_groups, ctx, duration) =
                 walker::scan_walk_control(&drive, max_depth, max_files, max_children, control, sink)?;
             let type_stats = walker::take_type_stats(&ctx);
-            Some(ScanResult {
+            ScanResult {
                 meta: ScanMeta {
                     drive: drive.clone(), scanned_at: now_ms(), duration_ms: duration,
                     file_count: ctx.file_count, dir_count: ctx.dir_count,
@@ -157,9 +187,11 @@ pub fn scan_with_progress(
                     engine: "Recursive traversal (fallback)".into(),
                 },
                 root, type_stats, top_files, duplicate_groups,
-            })
+            }
         }
-    }
+    };
+    aggregate_small_files(&mut result.root, crate::settings::load().min_node_size);
+    Some(result)
 }
 
 pub fn list_drives() -> Vec<DriveInfo> {

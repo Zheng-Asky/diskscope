@@ -64,6 +64,7 @@ pub struct MftEntry {
     pub is_dir: bool,
     pub size: u64,
     pub mtime: u64,
+    pub atime: u64,
 }
 
 /// Fix the USA (Update Sequence Array) of an MFT record and return a safely parsable copy.
@@ -111,6 +112,7 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
     let mut name: Option<String> = None;
     let mut parent_ref = 0u64;
     let mut mtime = 0u64;
+    let mut atime = 0u64;
     let mut data_size = 0u64;
 
     while offset + 16 <= buf.len() {
@@ -128,10 +130,13 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
                     if !non_resident && offset + 22 <= buf.len() {
                         let content_off = u16::from_le_bytes([buf[offset+20], buf[offset+21]]) as usize;
                         let c = offset.checked_add(content_off)?;
+                        // Content layout: +0x00 created, +0x08 last write, +0x10 MFT changed,
+                        // +0x18 last access (FILETIME, 8 bytes each).
                         if content_off >= 24 && c + 0x20 <= buf.len() {
-                            // Modified time at +0x18
-                            let ft = i64::from_le_bytes(buf[c+0x18..c+0x20].try_into().ok()?);
-                            mtime = filetime_to_unix_ms(ft);
+                            let ft_write = i64::from_le_bytes(buf[c+0x08..c+0x10].try_into().ok()?);
+                            let ft_read = i64::from_le_bytes(buf[c+0x18..c+0x20].try_into().ok()?);
+                            mtime = filetime_to_unix_ms(ft_write);
+                            atime = filetime_to_unix_ms(ft_read);
                         }
                     }
                 }
@@ -190,6 +195,7 @@ fn parse_file_record(buf: &[u8], record_num: u64) -> Option<MftEntry> {
         is_dir,
         size: if is_dir { 0 } else { data_size },
         mtime,
+        atime,
     })
 }
 
@@ -449,10 +455,16 @@ fn build_tree(
 ) -> (FileNode, Vec<TopFile>, Vec<DuplicateGroup>, u64, u64, bool) {
     // Apply the same exclusion policy as the recursive fallback engine, including descendants.
     let entries = prune_excluded(entries);
+    // Hard links share one MFT file record (with multiple $FILE_NAME attributes). Count each
+    // file_ref at most once so a hard-linked file never inflates volume or duplicate totals.
+    let mut seen_files = HashSet::new();
+    let entries: Vec<MftEntry> = entries.into_iter()
+        .filter(|e| e.is_dir || seen_files.insert(e.file_ref))
+        .collect();
     if entries.is_empty() {
         return (FileNode {
             id: drive.into(), name: drive.into(), path: drive.into(), node_type: "dir".into(),
-            size: 0, total: 0, file_count: 0, mtime: 0, category: FileCategory::Other,
+            size: 0, total: 0, file_count: 0, mtime: 0, atime: 0, category: FileCategory::Other,
             children: Some(Vec::new()),
         }, Vec::new(), Vec::new(), 0, 0, false);
     }
@@ -477,7 +489,7 @@ fn build_tree(
                     .map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
                 let cat = if e.is_dir { FileCategory::Other } else { FileCategory::from_ext(&ext) };
                 if !e.is_dir && e.size >= 50 * 1024 * 1024 {
-                    top.push(TopFile { path: path.clone(), name: e.name.clone(), size: e.size, category: cat, mtime: e.mtime });
+                    top.push(TopFile { path: path.clone(), name: e.name.clone(), size: e.size, category: cat, mtime: e.mtime, atime: e.atime });
                 }
                 if !e.is_dir && e.size >= 1024 * 1024 {
                     by_size.entry(e.size).or_default().push((e.name.clone(), path.clone()));
@@ -488,7 +500,7 @@ fn build_tree(
                     id: path.clone(), name: e.name.clone(), path,
                     node_type: if e.is_dir { "dir".into() } else { "file".into() },
                     size: if e.is_dir { 0 } else { e.size }, total: e.size,
-                    file_count: if e.is_dir { 0 } else { 1 }, mtime: e.mtime,
+                    file_count: if e.is_dir { 0 } else { 1 }, mtime: e.mtime, atime: e.atime,
                     category: cat, children: if e.is_dir { Some(Vec::new()) } else { None },
                 });
             }
@@ -501,7 +513,7 @@ fn build_tree(
             top.truncate(100);
             return (FileNode {
                 id: drive.into(), name: drive.into(), path: drive.into(), node_type: "dir".into(),
-                size: 0, total, file_count, mtime: 0, category: FileCategory::Other,
+                size: 0, total, file_count, mtime: 0, atime: 0, category: FileCategory::Other,
                 children: Some(kids),
             }, top, collect_duplicates(&by_size), file_count, dir_count, true);
         }
@@ -559,7 +571,7 @@ fn build_tree(
         let mut total = e.size;
         let mut file_count = if e.is_dir { 0u64 } else { 1 };
         if !e.is_dir && e.size >= 50 * 1024 * 1024 {
-            top.push(TopFile { path: path.clone(), name: e.name.clone(), size: e.size, category: cat, mtime: e.mtime });
+            top.push(TopFile { path: path.clone(), name: e.name.clone(), size: e.size, category: cat, mtime: e.mtime, atime: e.atime });
         }
         if !e.is_dir && e.size >= 1024 * 1024 {
             by_size.entry(e.size).or_default().push((e.name.clone(), path.clone()));
@@ -584,7 +596,7 @@ fn build_tree(
                                 .map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
                             top.push(TopFile {
                                 path: cpath.clone(), name: c.name.clone(), size: c.size,
-                                category: FileCategory::from_ext(&ext), mtime: c.mtime,
+                                category: FileCategory::from_ext(&ext), mtime: c.mtime, atime: c.atime,
                             });
                         }
                         if c.size >= 1024 * 1024 {
@@ -619,7 +631,7 @@ fn build_tree(
         Some(FileNode {
             id: path.clone(), name: e.name.clone(), path,
             node_type: if e.is_dir { "dir".into() } else { "file".into() },
-            size: if e.is_dir { 0 } else { e.size }, total, file_count, mtime: e.mtime,
+            size: if e.is_dir { 0 } else { e.size }, total, file_count, mtime: e.mtime, atime: e.atime,
             category: cat, children: if e.is_dir { Some(kids) } else { None },
         })
     }
@@ -628,7 +640,7 @@ fn build_tree(
         max_files, &mut visited, &mut top, &mut by_size, &mut truncated, &mut files_kept)
         .unwrap_or_else(|| FileNode {
             id: drive.into(), name: drive.into(), path: drive.into(), node_type: "dir".into(),
-            size: 0, total: 0, file_count: 0, mtime: 0, category: FileCategory::Other,
+            size: 0, total: 0, file_count: 0, mtime: 0, atime: 0, category: FileCategory::Other,
             children: Some(Vec::new()),
         });
     top.sort_by(|a, b| b.size.cmp(&a.size));
@@ -671,7 +683,7 @@ mod tests {
     #[test]
     fn test_depth_truncation_keeps_stats_and_duplicates() {
         let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
-            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0,
+            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0, atime: 0,
         };
         let big = 60 * 1024 * 1024;
         let entries = vec![
@@ -709,8 +721,17 @@ mod tests {
         for (i, ch) in "a.txt".encode_utf16().enumerate() {
             rec[c + 66 + i * 2..c + 68 + i * 2].copy_from_slice(&ch.to_le_bytes());
         }
-        // $DATA non-resident attribute at 48 + 104 = 152.
-        let d = 48 + 104;
+        // $STANDARD_INFORMATION resident attribute at 48 + 104 = 152 (length 96).
+        let s = 48 + 104;
+        rec[s..s + 4].copy_from_slice(&0x10u32.to_le_bytes());
+        rec[s + 4..s + 8].copy_from_slice(&96u32.to_le_bytes());
+        rec[s + 20..s + 22].copy_from_slice(&0x18u16.to_le_bytes()); // content at +24
+        let sc = s + 24;
+        const EPOCH: i64 = 116444736000000000;
+        rec[sc + 0x08..sc + 0x10].copy_from_slice(&(EPOCH + 1_700_000_000_000i64 * 10_000).to_le_bytes());
+        rec[sc + 0x18..sc + 0x20].copy_from_slice(&(EPOCH + 1_600_000_000_000i64 * 10_000).to_le_bytes());
+        // $DATA non-resident attribute at 152 + 96 = 248.
+        let d = s + 96;
         rec[d..d + 4].copy_from_slice(&0x80u32.to_le_bytes());
         rec[d + 4..d + 8].copy_from_slice(&128u32.to_le_bytes());
         rec[d + 8] = 1; // non-resident
@@ -721,7 +742,27 @@ mod tests {
         assert_eq!(e.name, "a.txt");
         assert_eq!(e.parent_ref, 5);
         assert_eq!(e.size, 123);
+        assert_eq!(e.mtime, 1_700_000_000_000);
+        assert_eq!(e.atime, 1_600_000_000_000);
         assert!(!e.is_dir);
+    }
+
+    /// A hard-linked file (same file_ref under two parent directories) must count once.
+    #[test]
+    fn test_hardlink_file_ref_counted_once() {
+        let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
+            file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0, atime: 0,
+        };
+        let entries = vec![
+            e(5, 5, "", true, 0),
+            e(100, 5, "A", true, 0),
+            e(101, 5, "B", true, 0),
+            e(777, 100, "link.bin", false, 80 * 1024 * 1024),
+            e(777, 101, "link.bin", false, 80 * 1024 * 1024),
+        ];
+        let (root, _, _, file_count, _, _) = build_tree(entries, "C:", 7, 150, 1000);
+        assert_eq!(file_count, 1);
+        assert_eq!(root.total, 80 * 1024 * 1024);
     }
 
     /// Fragmented $MFT runlist: positive then negative LCN delta (signed offset).
@@ -753,7 +794,7 @@ mod tests {
     fn test_root_path_has_no_double_separator() {
         for root_name in ["", "."] {
             let e = |file_ref, parent_ref, name: &str, is_dir, size| MftEntry {
-                file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0,
+                file_ref, parent_ref, name: name.into(), is_dir, size, mtime: 0, atime: 0,
             };
             let entries = vec![
                 e(5, 5, root_name, true, 0),

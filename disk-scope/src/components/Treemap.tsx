@@ -16,6 +16,9 @@ interface Props {
   filterCategory?: string | null
   onHoverPath?: (path: string | null) => void
   onCleanup?: (n: FileNode) => void
+  multiSelectedIds?: Set<string>
+  onToggleMultiSelect?: (n: FileNode, additive: boolean) => void
+  onBoxSelect?: (nodes: FileNode[]) => void
 }
 
 // Squarified Treemap layout algorithm (Bruls et al.)
@@ -110,11 +113,15 @@ function dirColor(depth: number): string {
 }
 
 export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath, filterCategory,
-  onHoverPath, onCleanup }: Props) {
+  onHoverPath, onCleanup, multiSelectedIds, onToggleMultiSelect, onBoxSelect }: Props) {
   const { t } = useI18n()
   const wrapRef = useRef<HTMLDivElement>(null)
+  const svgRef = useRef<SVGSVGElement>(null)
   const [size, setSize] = useState({ w: 800, h: 480 })
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+  const [zoom, setZoom] = useState({ scale: 1, tx: 0, ty: 0 })
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const boxStart = useRef<{ x: number; y: number } | null>(null)
   // Position the floating card via DOM ref so mouse movement never re-renders the whole SVG tree.
   const mouseRef = useRef<{ x: number; y: number } | null>(null)
   const tipRef = useRef<SVGGElement>(null)
@@ -131,6 +138,29 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
     return () => ro.disconnect()
   }, [])
 
+  // Wheel zoom around the pointer (non-passive listener so page scroll is not triggered).
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const r = svg.getBoundingClientRect()
+      const px = (e.clientX - r.left) / r.width * size.w
+      const py = (e.clientY - r.top) / r.height * size.h
+      setZoom((z) => {
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+        const scale = Math.min(6, Math.max(1, z.scale * factor))
+        if (scale <= 1.001) return { scale: 1, tx: 0, ty: 0 }
+        const ratio = scale / z.scale
+        return { scale, tx: px - (px - z.tx) * ratio, ty: py - (py - z.ty) * ratio }
+      })
+    }
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => svg.removeEventListener('wheel', onWheel)
+  }, [size.w, size.h])
+
+  useEffect(() => { setZoom({ scale: 1, tx: 0, ty: 0 }) }, [root])
+
   const rects = useMemo(() => {
     const children = root.children || [root]
     const out: Rect[] = []
@@ -142,22 +172,68 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
   const hovered = hoverIdx !== null ? rects[hoverIdx] : null
   const activeId = hovered?.node.id || hoverPath || selectedId
 
+  const toSvg = (e: React.MouseEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return { x: (e.clientX - r.left) / r.width * size.w, y: (e.clientY - r.top) / r.height * size.h }
+  }
+  const finishBox = () => {
+    const b = box
+    boxStart.current = null
+    setBox(null)
+    if (!b || !onBoxSelect) return
+    const x0 = (Math.min(b.x0, b.x1) - zoom.tx) / zoom.scale
+    const y0 = (Math.min(b.y0, b.y1) - zoom.ty) / zoom.scale
+    const x1 = (Math.max(b.x0, b.x1) - zoom.tx) / zoom.scale
+    const y1 = (Math.max(b.y0, b.y1) - zoom.ty) / zoom.scale
+    if (x1 - x0 < 8 || y1 - y0 < 8) return
+    const hits = rects.filter((r) => r.node.type !== 'virtual' && (() => {
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2
+      return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1
+    })())
+    // Drop nodes whose ancestor is already in the selection to avoid double counting.
+    const paths = new Set(hits.map((r) => r.node.path.toLowerCase()))
+    const leaves = hits.filter((r) => {
+      const p = r.node.path.toLowerCase()
+      let parent = p.lastIndexOf('\\')
+      while (parent > 2) {
+        if (paths.has(p.slice(0, parent))) return false
+        parent = p.lastIndexOf('\\', parent - 1)
+      }
+      return true
+    })
+    if (leaves.length) onBoxSelect(leaves.slice(0, 100).map((r) => r.node))
+  }
+
   return (
     <div ref={wrapRef} className="treemap-wrap">
-      <svg width={size.w} height={size.h} className="treemap-svg" role="img" aria-label={t('view.treemap')}
-        onMouseLeave={() => { mouseRef.current = null; setHoverIdx(null); onHoverPath?.(null) }}
+      {zoom.scale > 1.01 && (
+        <button className="btn btn-sm viz-reset" onClick={() => setZoom({ scale: 1, tx: 0, ty: 0 })}>
+          {t('view.fit')}
+        </button>
+      )}
+      <svg ref={svgRef} width={size.w} height={size.h} className="treemap-svg" role="img" aria-label={t('view.treemap')}
+        onMouseDown={(e) => {
+          if ((e.target === e.currentTarget || e.shiftKey) && onBoxSelect) {
+            const p = toSvg(e)
+            boxStart.current = p
+            setBox({ x0: p.x, y0: p.y, x1: p.x, y1: p.y })
+          }
+        }}
+        onMouseUp={finishBox}
+        onMouseLeave={() => { mouseRef.current = null; setHoverIdx(null); onHoverPath?.(null); finishBox() }}
         onMouseMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect()
-          const x = (e.clientX - r.left) / r.width * size.w
-          const y = (e.clientY - r.top) / r.height * size.h
-          mouseRef.current = { x, y }
-          tipRef.current?.setAttribute('transform', tipTransform(x, y))
+          const p = toSvg(e)
+          mouseRef.current = p
+          tipRef.current?.setAttribute('transform', tipTransform(p.x, p.y))
+          if (boxStart.current) setBox({ x0: boxStart.current.x, y0: boxStart.current.y, x1: p.x, y1: p.y })
         }}>
+        <rect x={0} y={0} width={size.w} height={size.h} fill="transparent" />
+        <g transform={`translate(${zoom.tx} ${zoom.ty}) scale(${zoom.scale})`}>
         {rects.map((r, i) => {
           const isDir = r.node.type === 'dir'
           const idx = CATEGORY_COLOR_INDEX[r.node.category]
           const dim = filterCategory && !isDir && r.node.category !== filterCategory
-          const isActive = activeId === r.node.id
+          const isActive = activeId === r.node.id || !!multiSelectedIds?.has(r.node.id)
           const showLabel = r.w > 54 && r.h > 26
           const showSize = r.w > 90 && r.h > 52
           const fill = isDir ? dirColor(r.depth ?? 0) : `var(--s${idx})`
@@ -171,7 +247,12 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
               key={`${r.node.id}-${i}`}
               className="tm-cell"
               opacity={dim ? 0.16 : 1}
-              onClick={() => {
+              onClick={(e) => {
+                if ((e.ctrlKey || e.metaKey || e.shiftKey) && onToggleMultiSelect) {
+                  e.stopPropagation()
+                  onToggleMultiSelect(r.node, true)
+                  return
+                }
                 // Directory: single click enters the folder tree and selects it to show details; file: single click selects
                 if (r.node.type === 'dir' && r.node.children && r.node.children.length > 0) {
                   onDrill(r.node)
@@ -215,6 +296,13 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
             </g>
           )
         })}
+        </g>
+
+        {box && (
+          <rect x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)}
+            width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)}
+            className="viz-select-box" pointerEvents="none" />
+        )}
 
         {/* Floating card following the pointer (same as Sunburst) */}
         {hovered && mouseRef.current && (() => {

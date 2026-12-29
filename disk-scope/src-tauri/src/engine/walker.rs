@@ -45,7 +45,7 @@ impl Ctx {
 }
 
 /// Record one file's contribution to volume-wide statistics, top files, and duplicate candidates.
-fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, ctx: &mut Ctx) {
+fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, atime: u64, ctx: &mut Ctx) {
     let fpath = full.to_string_lossy().into_owned();
     let ext = full.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
     let cat = FileCategory::from_ext(&ext);
@@ -55,7 +55,7 @@ fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, ctx: &mut Ctx) {
     s.0 = s.0.saturating_add(size);
     s.1 += 1;
     if size >= 50 * 1024 * 1024 {
-        ctx.top_files.push(TopFile { path: fpath.clone(), name: fname.into(), size, category: cat, mtime });
+        ctx.top_files.push(TopFile { path: fpath.clone(), name: fname.into(), size, category: cat, mtime, atime });
     }
     if size >= 1024 * 1024 {
         ctx.by_size.entry(size).or_default().push((fname.into(), fpath));
@@ -64,12 +64,13 @@ fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, ctx: &mut Ctx) {
 
 /// Sum a subtree beyond max_depth without materializing FileNode children, so volume totals,
 /// category stats, largest files, and duplicate candidates stay accurate.
-fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u64, u64, u64) {
-    if depth > 64 || ctx.nodes >= max_files { ctx.truncated = true; return (0, 0, 0) }
-    let entries = match fs::read_dir(dir) { Ok(e) => e, Err(_) => return (0, 0, 0) };
+fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u64, u64, u64, u64) {
+    if depth > 64 || ctx.nodes >= max_files { ctx.truncated = true; return (0, 0, 0, 0) }
+    let entries = match fs::read_dir(dir) { Ok(e) => e, Err(_) => return (0, 0, 0, 0) };
     let mut total = 0u64;
     let mut files = 0u64;
     let mut mtime = 0u64;
+    let mut atime = 0u64;
     for entry in entries.flatten() {
         if ctx.check_cancel() { break }
         if ctx.nodes >= max_files { ctx.truncated = true; break }
@@ -81,25 +82,35 @@ fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u
         if ctx.nodes % 1000 == 0 { ctx.emit() }
         let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
         if ft.is_dir() {
-            let (t, f, m) = walk_bounded(&full, depth + 1, ctx, max_files);
+            let (t, f, m, a) = walk_bounded(&full, depth + 1, ctx, max_files);
             total = total.saturating_add(t);
             files = files.saturating_add(f);
             mtime = mtime.max(m);
+            atime = atime.max(a);
         } else if ft.is_file() {
             let meta = match entry.metadata() { Ok(m) => m, Err(_) => continue };
             let size = meta.len();
-            let mt = meta.modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            record_file(&full, &fname, size, mt, ctx);
+            let (mt, at) = file_times(&meta);
+            record_file(&full, &fname, size, mt, at, ctx);
             total = total.saturating_add(size);
             files += 1;
             mtime = mtime.max(mt);
+            atime = atime.max(at);
         }
     }
-    (total, files, mtime)
+    (total, files, mtime, atime)
+}
+
+/// Extract (modified, last access) in Unix ms; access updates may be disabled on NTFS,
+/// so fall back to the modification time when no usable access timestamp is present.
+fn file_times(meta: &std::fs::Metadata) -> (u64, u64) {
+    let ms = |t: std::io::Result<std::time::SystemTime>| t.ok()
+        .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mtime = ms(meta.modified());
+    let atime = ms(meta.accessed());
+    (mtime, if atime > 0 { atime } else { mtime })
 }
 
 fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: usize) -> Option<FileNode> {
@@ -117,7 +128,7 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
     let path_str = dir.to_string_lossy().into_owned();
     let mut node = FileNode {
         id: path_str.clone(), name, path: path_str, node_type: "dir".into(),
-        size: 0, total: 0, file_count: 0, mtime: 0, category: FileCategory::Other,
+        size: 0, total: 0, file_count: 0, mtime: 0, atime: 0, category: FileCategory::Other,
         children: Some(Vec::new()),
     };
     ctx.dir_count += 1;
@@ -136,16 +147,18 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
         if ft.is_dir() {
             if depth + 1 > max_depth {
                 ctx.truncated = true;
-                let (t, f, m) = walk_bounded(&full, depth + 1, ctx, max_files);
+                let (t, f, m, a) = walk_bounded(&full, depth + 1, ctx, max_files);
                 node.total = node.total.saturating_add(t);
                 node.file_count = node.file_count.saturating_add(f);
                 node.mtime = node.mtime.max(m);
+                node.atime = node.atime.max(a);
                 continue
             }
             if let Some(child) = walk(&full, depth + 1, ctx, max_depth, max_files) {
                 node.total = node.total.saturating_add(child.total);
                 node.file_count = node.file_count.saturating_add(child.file_count);
                 node.mtime = node.mtime.max(child.mtime);
+                node.atime = node.atime.max(child.atime);
                 node.children.as_mut().unwrap().push(child);
             }
         } else if ft.is_file() {
@@ -153,21 +166,18 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
             let size = meta.len();
             let ext = full.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
             let cat = FileCategory::from_ext(&ext);
-            let mtime = meta.modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
+            let (mtime, atime) = file_times(&meta);
             let fpath = full.to_string_lossy().into_owned();
             node.total = node.total.saturating_add(size);
             node.file_count += 1;
             node.mtime = node.mtime.max(mtime);
+            node.atime = node.atime.max(atime);
             node.children.as_mut().unwrap().push(FileNode {
                 id: fpath.clone(), name: fname.clone(), path: fpath.clone(),
                 node_type: "file".into(), size, total: size, file_count: 1,
-                mtime, category: cat, children: None,
+                mtime, atime, category: cat, children: None,
             });
-            record_file(&full, &fname, size, mtime, ctx);
+            record_file(&full, &fname, size, mtime, atime, ctx);
         }
     }
     Some(node)
@@ -204,7 +214,7 @@ pub fn scan_walk_control(
     let mut root = walk(Path::new(root_path), 0, &mut ctx, max_depth, max_files)
         .unwrap_or_else(|| FileNode {
             id: root_path.into(), name: root_path.into(), path: root_path.into(),
-            node_type: "dir".into(), size: 0, total: 0, file_count: 0, mtime: 0,
+            node_type: "dir".into(), size: 0, total: 0, file_count: 0, mtime: 0, atime: 0,
             category: FileCategory::Other, children: Some(Vec::new()),
         });
     prune(&mut root, max_children);

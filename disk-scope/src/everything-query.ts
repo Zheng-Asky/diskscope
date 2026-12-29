@@ -272,7 +272,9 @@ function parseRelativeDuration(v: string): number {
   if (u.startsWith('month')) return n * 30 * DAY_MS
   return n * 365 * DAY_MS
 }
-function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean {
+function datePredicate(val: string, field: 'mtime' | 'atime'): (e: IndexEntry) => boolean {
+  // Legacy snapshots have no atime; fall back to mtime so queries remain meaningful.
+  const tsOf = (e: IndexEntry) => e.node[field] || e.node.mtime
   const v = val.trim()
   // Date range: dm:2025-07-01..2026-06-30 or relative range dm:2days..7days
   const range = v.match(/^(.+?)\.\.(.+)$/)
@@ -285,11 +287,11 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
       // Evaluate relative to the current clock on every match so short windows stay live.
       return (e) => {
         const now = Date.now()
-        return e.node[field] >= now - oldestAgo && e.node[field] <= now - newestAgo
+        return tsOf(e) >= now - oldestAgo && tsOf(e) <= now - newestAgo
       }
     }
     const lo = parseDateVal(a), hi = parseDateVal(b)
-    if (!Number.isNaN(lo) && !Number.isNaN(hi)) return (e) => e.node[field] >= lo && e.node[field] <= hi + DAY_MS - 1
+    if (!Number.isNaN(lo) && !Number.isNaN(hi)) return (e) => tsOf(e) >= lo && tsOf(e) <= hi + DAY_MS - 1
   }
   const m = v.match(/^(<=|>=|<|>|=)\s*(.+)$/)
   const op = m ? m[1] : '='
@@ -299,11 +301,11 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
   // With a comparison operator: dm:>1year = older than 1 year, dm:<7days = modified within the last 7 days
   const dur = parseRelativeDuration(raw)
   if (!Number.isNaN(dur)) {
-    if (!m) return (e) => e.node[field] >= Date.now() - dur
+    if (!m) return (e) => tsOf(e) >= Date.now() - dur
     switch (op) {
-      case '>': case '>=': return (e) => e.node[field] <= Date.now() - dur
-      case '<': case '<=': return (e) => e.node[field] >= Date.now() - dur
-      case '=': return (e) => Math.abs(e.node[field] - (Date.now() - dur)) <= 3600000
+      case '>': case '>=': return (e) => tsOf(e) <= Date.now() - dur
+      case '<': case '<=': return (e) => tsOf(e) >= Date.now() - dur
+      case '=': return (e) => Math.abs(tsOf(e) - (Date.now() - dur)) <= 3600000
       default: return () => false
     }
   }
@@ -311,17 +313,17 @@ function datePredicate(val: string, field: 'mtime'): (e: IndexEntry) => boolean 
   const period = raw.toLowerCase().match(/^(this|last|past|prev|current|coming|next)(week|month|year)$/)
   if (period) {
     const from = parseDateVal(raw)
-    if (!Number.isNaN(from) && !m) return (e) => e.node[field] >= from
+    if (!Number.isNaN(from) && !m) return (e) => tsOf(e) >= from
   }
   const ts = parseDateVal(raw)
   if (Number.isNaN(ts)) return () => false
   const end = ts + DAY_MS - 1
   switch (op) {
-    case '=': return (e) => e.node[field] >= ts && e.node[field] <= end
-    case '<': return (e) => e.node[field] < ts
-    case '<=': return (e) => e.node[field] <= end
-    case '>': return (e) => e.node[field] > end
-    case '>=': return (e) => e.node[field] >= ts
+    case '=': return (e) => tsOf(e) >= ts && tsOf(e) <= end
+    case '<': return (e) => tsOf(e) < ts
+    case '<=': return (e) => tsOf(e) <= end
+    case '>': return (e) => tsOf(e) > end
+    case '>=': return (e) => tsOf(e) >= ts
     default: return () => false
   }
 }
@@ -444,7 +446,7 @@ function compileTerm(word: string, quoted: boolean, defaultPathMode = false): Co
         }
         case 'dm': case 'datemodified': test = datePredicate(v, 'mtime'); cost = COST.date; break
         case 'dc': case 'datecreated': test = datePredicate(v, 'mtime'); cost = COST.date; break // No creation time in the engine; use mtime
-        case 'da': case 'dateaccessed': test = datePredicate(v, 'mtime'); cost = COST.date; break // Same as above
+        case 'da': case 'dateaccessed': test = datePredicate(v, 'atime'); cost = COST.date; break
         case 'type': {
           const cats = TYPE_MACROS[v.toLowerCase()]
           test = cats ? (e) => cats.includes(e.node.category) : () => false
