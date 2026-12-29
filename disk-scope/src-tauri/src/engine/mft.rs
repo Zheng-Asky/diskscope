@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    OPEN_EXISTING, SetFilePointerEx, ReadFile,
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_IO_PRIORITY_HINT_INFO, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FileIoPriorityHintInfo, IoPriorityHintLow, OPEN_EXISTING,
+    SetFileInformationByHandle, SetFilePointerEx, ReadFile,
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::core::PCWSTR;
@@ -272,6 +273,46 @@ pub(crate) fn parse_mft_runs(record: &[u8], cluster_bytes: u64) -> Option<Vec<Mf
     None
 }
 
+/// Parse a batch of MFT records. USA fixup and attribute decoding are CPU-bound and stateless,
+/// so large chunks are split across scoped worker threads (small chunks stay serial to avoid
+/// thread-spawn overhead). Output order is preserved by joining ranges in order.
+fn parse_records_parallel(buf: &[u8], record_size: usize, start_ref: u64, count: usize) -> Vec<MftEntry> {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+    if count < 512 || threads <= 1 {
+        return (0..count).filter_map(|i| {
+            let s = i * record_size;
+            let e = s + record_size;
+            if e > buf.len() { return None }
+            let fixed = fixup_record(&buf[s..e]);
+            if fixed.is_empty() { None } else { parse_file_record(&fixed, start_ref + i as u64) }
+        }).collect();
+    }
+    let stride = (count + threads - 1) / threads;
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|t| {
+            let from = (t * stride).min(count);
+            let to = ((t + 1) * stride).min(count);
+            scope.spawn(move || {
+                let mut out = Vec::new();
+                for i in from..to {
+                    let s = i * record_size;
+                    let e = s + record_size;
+                    if e > buf.len() { break }
+                    let fixed = fixup_record(&buf[s..e]);
+                    if fixed.is_empty() { continue }
+                    if let Some(entry) = parse_file_record(&fixed, start_ref + i as u64) {
+                        out.push(entry);
+                    }
+                }
+                out
+            })
+        }).collect();
+        let mut all = Vec::with_capacity(count);
+        for w in workers { all.extend(w.join().unwrap_or_default()); }
+        all
+    })
+}
+
 /// Direct MFT read: batch-read the $MFT data area, honoring its runlist when fragmented.
 fn read_mft(volume: &str, control: Option<&super::ScanControl>,
             emit: &dyn Fn(&str, u64, u64)) -> Result<Vec<MftEntry>, String> {
@@ -289,6 +330,15 @@ fn read_mft(volume: &str, control: Option<&super::ScanControl>,
         )
     }.map_err(|e| format!("Failed to open volume {} (administrator privileges required): {}", path, e))?;
     if handle.is_invalid() { return Err("Invalid volume handle".into()) }
+    // Best-effort low I/O priority: keep the foreground responsive during a full MFT read.
+    unsafe {
+        let hint = FILE_IO_PRIORITY_HINT_INFO { PriorityHint: IoPriorityHintLow };
+        let _ = SetFileInformationByHandle(
+            handle, FileIoPriorityHintInfo,
+            &hint as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<FILE_IO_PRIORITY_HINT_INFO>() as u32,
+        );
+    }
 
     // Retrieve volume layout
     let mut vd: NtfsVolumeData = unsafe { std::mem::zeroed() };
@@ -374,17 +424,10 @@ fn read_mft(volume: &str, control: Option<&super::ScanControl>,
                 if ReadFile(handle, Some(&mut buf[..bytes]), Some(&mut read_bytes), None).is_err() { break }
             }
             let valid_records = (read_bytes as usize / record_size as usize).min(this_chunk);
-
-            for i in 0..valid_records {
-                let start = i * record_size as usize;
-                let end = start + record_size as usize;
-                if end > buf.len() { break }
-                let fixed = fixup_record(&buf[start..end]);
-                if fixed.is_empty() { continue }
-                if let Some(e) = parse_file_record(&fixed, record_start + local + i as u64) {
-                    entries.push(e);
-                }
-            }
+            entries.extend(parse_records_parallel(
+                &buf[..valid_records * record_size as usize],
+                record_size as usize, record_start + local, valid_records,
+            ));
             local += this_chunk as u64;
             emit("reading-mft", record_start + local, entries.len() as u64);
         }
@@ -745,6 +788,57 @@ mod tests {
         assert_eq!(e.mtime, 1_700_000_000_000);
         assert_eq!(e.atime, 1_600_000_000_000);
         assert!(!e.is_dir);
+    }
+
+    /// Parallel chunk parsing must produce the exact same ordered entries as serial parsing.
+    #[test]
+    fn test_parse_records_parallel_matches_serial() {
+        let record_size = 1024usize;
+        let count = 600usize;
+        let mut buf = vec![0u8; record_size * count];
+        for i in 0..count {
+            if i % 3 != 0 { continue }
+            let r = &mut buf[i * record_size..(i + 1) * record_size];
+            r[0..4].copy_from_slice(b"FILE");
+            r[4..6].copy_from_slice(&48u16.to_le_bytes()); // USA offset
+            r[6..8].copy_from_slice(&2u16.to_le_bytes());  // USA count (2 sectors)
+            r[20..22].copy_from_slice(&56u16.to_le_bytes()); // first attribute
+            r[22..24].copy_from_slice(&1u16.to_le_bytes()); // in use, file
+            r[48..50].copy_from_slice(&0x1234u16.to_le_bytes()); // USA sequence
+            r[50..52].copy_from_slice(&0x0001u16.to_le_bytes());
+            r[52..54].copy_from_slice(&0x0002u16.to_le_bytes());
+            r[510..512].copy_from_slice(&0x1234u16.to_le_bytes());
+            r[1022..1024].copy_from_slice(&0x1234u16.to_le_bytes());
+            // $FILE_NAME at 56
+            r[56..60].copy_from_slice(&0x30u32.to_le_bytes());
+            r[60..64].copy_from_slice(&104u32.to_le_bytes());
+            r[76..78].copy_from_slice(&0x18u16.to_le_bytes());
+            let c = 56 + 24;
+            r[c..c + 8].copy_from_slice(&5u64.to_le_bytes());
+            r[c + 64] = 1;
+            r[c + 65] = 5;
+            for (k, ch) in "a.txt".encode_utf16().enumerate() {
+                r[c + 66 + k * 2..c + 68 + k * 2].copy_from_slice(&ch.to_le_bytes());
+            }
+            // $DATA resident at 160
+            let d = 160;
+            r[d..d + 4].copy_from_slice(&0x80u32.to_le_bytes());
+            r[d + 4..d + 8].copy_from_slice(&48u32.to_le_bytes());
+            r[d + 0x10..d + 0x14].copy_from_slice(&16u32.to_le_bytes());
+        }
+        let serial: Vec<MftEntry> = (0..count).filter_map(|i| {
+            let s = i * record_size;
+            let fixed = fixup_record(&buf[s..s + record_size]);
+            if fixed.is_empty() { None } else { parse_file_record(&fixed, 1000 + i as u64) }
+        }).collect();
+        let parallel = parse_records_parallel(&buf, record_size, 1000, count);
+        assert_eq!(serial.len(), 200);
+        assert_eq!(parallel.len(), serial.len());
+        for (a, b) in serial.iter().zip(parallel.iter()) {
+            assert_eq!(a.file_ref, b.file_ref);
+            assert_eq!(a.name, b.name);
+            assert_eq!(a.size, b.size);
+        }
     }
 
     /// A hard-linked file (same file_ref under two parent directories) must count once.

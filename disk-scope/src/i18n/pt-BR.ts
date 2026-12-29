@@ -385,6 +385,15 @@ const ptBR: Messages = {
   'settings.cloudRoots': 'Pastas de sincronização na nuvem (caminhos locais)',
   'settings.cloudHint': 'Uma por linha, ex.: C://Users//me//OneDrive',
   'settings.readOnlyNote': 'Fontes de rede e nuvem são apenas para verificação; exclusão e hash são bloqueados para proteger dados remotos.',
+  'health.title': 'Saúde do disco',
+  'health.bus': 'Barramento',
+  'health.firmware': 'Firmware',
+  'health.temp': 'Temperatura',
+  'health.smart': 'SMART',
+  'health.smartOk': 'OK',
+  'health.smartWarn': 'Falha prevista',
+  'health.smartUnknown': 'Não informado',
+  'health.unavailable': 'Indisponível (rede/nuvem ou dispositivo não suportado)',
 }
 
 export default ptBR

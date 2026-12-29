@@ -88,6 +88,24 @@ pub struct ScanMeta {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiskHealth {
+    pub drive: String,
+    pub vendor: String,
+    pub model: String,
+    pub firmware: String,
+    pub bus: String,
+    pub removable: bool,
+    pub smart_supported: bool,
+    pub smart_failing: bool,
+    /// Composite temperature in Celsius when reported by the device.
+    #[serde(default)]
+    pub temperature_c: Option<i32>,
+    /// "ok" | "warning" | "unknown" | "unsupported"
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TypeStat {
     pub category: FileCategory,
     pub bytes: u64,

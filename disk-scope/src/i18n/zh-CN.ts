@@ -384,6 +384,15 @@ export const zhCN = {
   'settings.cloudRoots': '云盘同步文件夹（本地路径）',
   'settings.cloudHint': '每行一个，例如 C://Users//zheng//OneDrive',
   'settings.readOnlyNote': '网络位置与云盘仅支持扫描；为避免影响远端数据，已禁用删除与内容哈希读取。',
+  'health.title': '磁盘健康',
+  'health.bus': '总线',
+  'health.firmware': '固件',
+  'health.temp': '温度',
+  'health.smart': 'SMART',
+  'health.smartOk': '正常',
+  'health.smartWarn': '预测故障',
+  'health.smartUnknown': '未上报',
+  'health.unavailable': '不可用（网络/云盘来源或设备不支持）',
 } as const
 
 export type MessageKey = keyof typeof zhCN

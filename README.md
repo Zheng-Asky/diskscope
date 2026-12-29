@@ -74,7 +74,7 @@ npm run test:sources
 DISKSCOPE_VERIFY_CLOUD=1 npm run test:sources
 # Optional: live UNC share scan (requires network access)
 DISKSCOPE_VERIFY_UNC=1 DISKSCOPE_UNC_TARGET='\\127.0.0.1\C$' npm run test:sources
-# Rust engine unit tests (25 tests + 1 ignored Recycle Bin round-trip + 1 opt-in cloud scan)
+# Rust engine unit tests (27 tests + 1 ignored Recycle Bin round-trip + 2 opt-in real-device checks)
 cd src-tauri && cargo test --lib
 ```
 

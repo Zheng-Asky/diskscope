@@ -385,6 +385,15 @@ const de: Messages = {
   'settings.cloudRoots': 'Cloud-Sync-Ordner (lokale Pfade)',
   'settings.cloudHint': 'Einer pro Zeile, z. B. C://Users//me//OneDrive',
   'settings.readOnlyNote': 'Netzwerk- und Cloud-Quellen sind nur lesbar; Löschen und Hashing sind zum Schutz entfernter Daten blockiert.',
+  'health.title': 'Datenträgerzustand',
+  'health.bus': 'Bus',
+  'health.firmware': 'Firmware',
+  'health.temp': 'Temperatur',
+  'health.smart': 'SMART',
+  'health.smartOk': 'OK',
+  'health.smartWarn': 'Ausfall prognostiziert',
+  'health.smartUnknown': 'Nicht gemeldet',
+  'health.unavailable': 'Nicht verfügbar (Netzwerk/Cloud oder nicht unterstützt)',
 }
 
 export default de

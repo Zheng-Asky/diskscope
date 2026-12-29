@@ -385,6 +385,15 @@ const fr: Messages = {
   'settings.cloudRoots': 'Dossiers de synchronisation cloud (chemins locaux)',
   'settings.cloudHint': 'Un par ligne, ex. C://Users//me//OneDrive',
   'settings.readOnlyNote': 'Les sources réseau et cloud sont en lecture seule ; suppression et hachage sont bloqués pour protéger les données distantes.',
+  'health.title': 'État du disque',
+  'health.bus': 'Bus',
+  'health.firmware': 'Micrologiciel',
+  'health.temp': 'Température',
+  'health.smart': 'SMART',
+  'health.smartOk': 'OK',
+  'health.smartWarn': 'Défaillance prévue',
+  'health.smartUnknown': 'Non signalé',
+  'health.unavailable': 'Indisponible (réseau/cloud ou appareil non pris en charge)',
 }
 
 export default fr

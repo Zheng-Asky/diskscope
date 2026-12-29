@@ -42,6 +42,19 @@ export interface DriveInfo {
   kind?: 'local' | 'unc' | 'cloud'
 }
 
+export interface DiskHealth {
+  drive: string
+  vendor: string
+  model: string
+  firmware: string
+  bus: string
+  removable: boolean
+  smartSupported: boolean
+  smartFailing: boolean
+  temperatureC?: number | null
+  status: 'ok' | 'warning' | 'unknown' | 'unsupported' | string
+}
+
 export interface ScanMeta {
   drive: string
   scannedAt: number

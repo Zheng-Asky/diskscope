@@ -385,6 +385,15 @@ const ja: Messages = {
   'settings.cloudRoots': 'クラウド同期フォルダー（ローカルパス）',
   'settings.cloudHint': '1 行に 1 つ（例: C://Users//me//OneDrive）',
   'settings.readOnlyNote': 'ネットワーク/クラウドはスキャンのみです。リモートデータ保護のため削除とハッシュ計算を無効化しています。',
+  'health.title': 'ディスクの状態',
+  'health.bus': 'バス',
+  'health.firmware': 'ファームウェア',
+  'health.temp': '温度',
+  'health.smart': 'SMART',
+  'health.smartOk': '正常',
+  'health.smartWarn': '故障予測あり',
+  'health.smartUnknown': '報告なし',
+  'health.unavailable': '利用不可（ネットワーク/クラウドまたは非対応デバイス）',
 }
 
 export default ja

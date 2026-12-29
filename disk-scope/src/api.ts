@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, CleanupLogEntry, HashResult, ScheduleConfig } from './types'
+import type { DriveInfo, DiskHealth, ScanResult, Snapshot, DiffEntry, CleanupResult, CleanupLogEntry, HashResult, ScheduleConfig } from './types'
 import { t } from './i18n'
 import { generateHtmlReport, generateCsvReport } from './report'
 import policy from '../shared/policy.json'
@@ -120,6 +120,14 @@ export const api = {
   drives: async () => {
     if (isTauri()) return { drives: await invoke<DriveInfo[]>('list_drives') }
     return req<{ drives: DriveInfo[] }>('/api/drives')
+  },
+
+  diskHealth: async (drive: string): Promise<DiskHealth> => {
+    if (isTauri()) return invoke<DiskHealth>('disk_health', { drive })
+    return {
+      drive, vendor: '', model: '', firmware: '', bus: '', removable: false,
+      smartSupported: false, smartFailing: false, temperatureC: null, status: 'unsupported',
+    }
   },
 
   scan: (drive: string, opts?: { maxDepth?: number; maxFiles?: number; maxChildren?: number }) => {

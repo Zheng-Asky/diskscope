@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, DEFAULT_SETTINGS, type AppSettings } from './api'
-import type { DriveInfo, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult } from './types'
+import type { DriveInfo, DiskHealth, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult } from './types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from './types'
 import { EMPTY_CRITERIA, buildIndex, type SearchCriteria, type SearchIndex } from './search'
 import { useI18n, LOCALES, type Locale, type MessageKey } from './i18n'
@@ -43,6 +43,7 @@ export default function App() {
   const { t, locale, setLocale } = useI18n()
   const [drives, setDrives] = useState<DriveInfo[]>([])
   const [drive, setDrive] = useState('')
+  const [health, setHealth] = useState<DiskHealth | null>(null)
   const driveRef = useRef('')
   driveRef.current = drive
   const [result, setResult] = useState<ScanResult | null>(null)
@@ -159,6 +160,16 @@ export default function App() {
     }
     return () => { cancelled = true; if (unlisten) unlisten() }
   }, [loadDrives, loadSnapshots, notify, t])
+
+  // Read-only disk identity / SMART summary for the selected local drive.
+  useEffect(() => {
+    let cancelled = false
+    if (!drive) { setHealth(null); return }
+    const kind = drives.find((d) => d.name.toLowerCase() === drive.toLowerCase())?.kind || 'local'
+    if (kind !== 'local') { setHealth(null); return }
+    api.diskHealth(drive).then((h) => { if (!cancelled) setHealth(h) }).catch(() => { if (!cancelled) setHealth(null) })
+    return () => { cancelled = true }
+  }, [drive, drives])
 
   // Apply theme (dark / light / follow system) to the root CSS variables.
   useEffect(() => {
@@ -765,7 +776,7 @@ export default function App() {
         </main>
 
         <aside className="insight-side">
-          <InsightPanel selected={selected} result={result} agingDays={settings.agingDays}
+          <InsightPanel selected={selected} result={result} agingDays={settings.agingDays} health={health}
             onOpenGovernance={() => setShowGovernance(true)}
             onCleanup={(paths) => {
               // Find matching nodes in the search index (covers paths pruned from the visible tree)

@@ -385,6 +385,15 @@ const zhTW: Messages = {
   'settings.cloudRoots': '雲端同步資料夾（本機路徑）',
   'settings.cloudHint': '每行一個，例如 C://Users//zheng//OneDrive',
   'settings.readOnlyNote': '網路位置與雲端僅供掃描；為保護遠端資料，已停用刪除與內容雜湊讀取。',
+  'health.title': '磁碟健康',
+  'health.bus': '匯流排',
+  'health.firmware': '韌體',
+  'health.temp': '溫度',
+  'health.smart': 'SMART',
+  'health.smartOk': '正常',
+  'health.smartWarn': '預測故障',
+  'health.smartUnknown': '未回報',
+  'health.unavailable': '不可用（網路/雲端來源或裝置不支援）',
 }
 
 export default zhTW

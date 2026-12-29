@@ -29,12 +29,20 @@ async function check(name, fn) {
 }
 
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, {
+  let r = spawnSync(cmd, args, {
     cwd: root, env, encoding: 'utf8', shell: true, timeout: 180000,
     maxBuffer: 10 * 1024 * 1024, ...opts,
   })
+  // Windows may briefly keep the test executable locked after a previous cargo invocation.
+  if (r.status !== 0 && (r.stderr || '').includes('LNK1104')) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+    r = spawnSync(cmd, args, {
+      cwd: root, env, encoding: 'utf8', shell: true, timeout: 180000,
+      maxBuffer: 10 * 1024 * 1024, ...opts,
+    })
+  }
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.status}): ${(r.stderr || r.stdout || r.error?.message || '').slice(-600)}`)
-  return r.stdout || ''
+  return `${r.stdout || ''}${r.stderr || ''}`
 }
 
 console.log('=== DiskScope UNC & Cloud Data Source Verification ===')
@@ -64,11 +72,22 @@ await check('Rust UNC/cloud contract tests', () => {
     'test_registered_network_and_cloud_sources',
     'test_network_and_cloud_sources_are_read_only',
     'test_network_and_cloud_drive_validation',
-    'test_network_and_cloud_root_normalization'])
+    'test_network_and_cloud_root_normalization',
+    'test_parse_records_parallel_matches_serial',
+    'test_parse_storage_device_descriptor'])
   const m = out.match(/(\d+) passed; (\d+) failed/)
-  assert.ok(m && Number(m[2]) === 0 && Number(m[1]) >= 4, out.slice(-400))
+  assert.ok(m && Number(m[2]) === 0 && Number(m[1]) >= 6, out.slice(-400))
   return `${m[1]} passed`
 })
+
+if (process.env.DISKSCOPE_VERIFY_SMART === '1') {
+  await check('live disk health / SMART query (read-only)', () => {
+    const out = run('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml', '--lib',
+      'test_real_disk_health_query', '--', '--ignored', '--nocapture'])
+    assert.ok(out.includes('bus=NVMe') || out.includes('bus=SATA') || out.includes('bus=SCSI'), out.slice(-600))
+    return out.split(/\r?\n/).filter((l) => l.includes('=> status=')).map((l) => l.trim()).join(' | ')
+  })
+}
 
 // 4. TypeScript parsing & browser-mode risk checks + Node service E2E (including cloud read-only).
 await check('frontend & Node service E2E', () => {

@@ -80,6 +80,12 @@ pub fn health() -> serde_json::Value {
     serde_json::json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "engine": "rust-mft" })
 }
 
+/// Read-only disk identity and SMART failure prediction for local drives.
+#[tauri::command]
+pub fn disk_health(drive: String) -> DiskHealth {
+    crate::disk_health::query_drive_health(&drive)
+}
+
 /// Check whether the current process runs as administrator (used by UI to indicate whether MFT fast scan is available)
 #[tauri::command]
 pub fn is_admin() -> bool {

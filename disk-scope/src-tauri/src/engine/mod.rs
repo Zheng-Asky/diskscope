@@ -51,6 +51,16 @@ impl ScanControl {
     }
 }
 
+/// Lower the calling scan thread's CPU priority so interactive UI stays responsive.
+/// Best-effort: failures are ignored (e.g. restricted environments).
+pub(crate) fn lower_scan_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
@@ -150,6 +160,7 @@ pub fn scan_with_progress(
     sink: Option<ProgressSink>, control: Option<Arc<ScanControl>>,
 ) -> Option<ScanResult> {
     let drive = drive_root(drive);
+    lower_scan_priority();
     if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
     let emit = |phase: &str, files: u64, bytes: u64| {
         if let Some(c) = &control { c.emit(&drive, phase, files, bytes, sink.as_deref()) }

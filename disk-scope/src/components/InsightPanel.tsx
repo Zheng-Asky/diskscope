@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import type { FileNode, ScanResult } from '../types'
+import type { DiskHealth, FileNode, ScanResult } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from '../types'
 import { collectAgingFiles } from '../governance'
 import { useI18n } from '../i18n'
@@ -10,12 +10,13 @@ interface Props {
   selected: FileNode | null
   result: ScanResult | null
   agingDays?: number
+  health?: DiskHealth | null
   onCleanup: (paths: string[]) => void
   onLocate: (n: FileNode) => void
   onOpenGovernance: () => void
 }
 
-export default function InsightPanel({ selected, result, agingDays = 180, onCleanup, onLocate, onOpenGovernance }: Props) {
+export default function InsightPanel({ selected, result, agingDays = 180, health, onCleanup, onLocate, onOpenGovernance }: Props) {
   const { t } = useI18n()
   const top = result?.topFiles.slice(0, 6) || []
   const dups = result?.duplicateGroups.slice(0, 4) || []
@@ -102,6 +103,26 @@ export default function InsightPanel({ selected, result, agingDays = 180, onClea
           ))}
           {aging.length === 0 && <div className="insight-empty">{t('insight.noAging')}</div>}
         </div>
+      </section>
+
+      <section className="insight-section">
+        <div className="insight-title">{t('health.title')}</div>
+        {health && health.status !== 'unsupported' ? (
+          <div className="detail-card">
+            <div className="detail-name">{health.model || health.drive}</div>
+            <div className="detail-grid">
+              <span>{t('health.bus')}</span><b>{health.bus || '—'}</b>
+              {health.firmware && <><span>{t('health.firmware')}</span><b>{health.firmware}</b></>}
+              {health.temperatureC != null && <><span>{t('health.temp')}</span><b>{health.temperatureC} °C</b></>}
+              <span>{t('health.smart')}</span><b className={health.smartFailing ? 'health-warn' : ''}>
+                {health.smartFailing ? t('health.smartWarn')
+                  : health.smartSupported ? t('health.smartOk') : t('health.smartUnknown')}
+              </b>
+            </div>
+          </div>
+        ) : (
+          <div className="insight-empty">{t('health.unavailable')}</div>
+        )}
       </section>
 
       <div className="demo-note">{t('insight.demoNote')}</div>

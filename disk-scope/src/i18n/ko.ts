@@ -385,6 +385,15 @@ const ko: Messages = {
   'settings.cloudRoots': '클라우드 동기화 폴더 (로컬 경로)',
   'settings.cloudHint': '한 줄에 하나 (예: C://Users//me//OneDrive)',
   'settings.readOnlyNote': '네트워크/클라우드 원본은 검사만 지원합니다. 원격 데이터 보호를 위해 삭제와 해시 읽기가 차단됩니다.',
+  'health.title': '디스크 상태',
+  'health.bus': '버스',
+  'health.firmware': '펌웨어',
+  'health.temp': '온도',
+  'health.smart': 'SMART',
+  'health.smartOk': '정상',
+  'health.smartWarn': '장애 예측',
+  'health.smartUnknown': '보고 없음',
+  'health.unavailable': '사용 불가 (네트워크/클라우드 또는 미지원 장치)',
 }
 
 export default ko

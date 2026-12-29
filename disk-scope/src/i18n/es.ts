@@ -385,6 +385,15 @@ const es: Messages = {
   'settings.cloudRoots': 'Carpetas de sincronización en la nube',
   'settings.cloudHint': 'Una por línea, p. ej. C://Users//me//OneDrive',
   'settings.readOnlyNote': 'Las fuentes de red y nube solo se analizan; se bloquean la eliminación y el hash para proteger los datos remotos.',
+  'health.title': 'Estado del disco',
+  'health.bus': 'Bus',
+  'health.firmware': 'Firmware',
+  'health.temp': 'Temperatura',
+  'health.smart': 'SMART',
+  'health.smartOk': 'Correcto',
+  'health.smartWarn': 'Fallo previsto',
+  'health.smartUnknown': 'No disponible',
+  'health.unavailable': 'No disponible (red/nube o dispositivo no compatible)',
 }
 
 export default es

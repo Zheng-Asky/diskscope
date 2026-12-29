@@ -385,6 +385,15 @@ const ru: Messages = {
   'settings.cloudRoots': 'Папки облачной синхронизации (локальные пути)',
   'settings.cloudHint': 'По одному на строку, напр. C://Users//me//OneDrive',
   'settings.readOnlyNote': 'Сетевые и облачные источники доступны только для сканирования; удаление и хеширование заблокированы для защиты удалённых данных.',
+  'health.title': 'Состояние диска',
+  'health.bus': 'Шина',
+  'health.firmware': 'Прошивка',
+  'health.temp': 'Температура',
+  'health.smart': 'SMART',
+  'health.smartOk': 'Норма',
+  'health.smartWarn': 'Прогноз отказа',
+  'health.smartUnknown': 'Нет данных',
+  'health.unavailable': 'Недоступно (сеть/облако или неподдерживаемое устройство)',
 }
 
 export default ru

@@ -4,6 +4,7 @@
 mod audit;
 mod cleanup;
 mod commands;
+mod disk_health;
 mod engine;
 mod hash;
 mod models;
@@ -22,6 +23,7 @@ pub fn run(pending_scan: Option<String>) {
         .manage(commands::PendingScan(std::sync::Mutex::new(pending_scan)))
         .invoke_handler(tauri::generate_handler![
             commands::health,
+            commands::disk_health,
             commands::is_admin,
             commands::get_pending_scan,
             commands::restart_as_admin,
@@ -455,5 +457,17 @@ mod tests {
         crate::policy::set_cloud_roots(&[]);
         eprintln!("Rust cloud scan: {} files, {} bytes, engine={}",
             res.meta.file_count, res.meta.total_bytes, res.meta.engine);
+    }
+
+    /// Opt-in read-only hardware check on this machine.
+    #[test]
+    #[ignore = "queries local storage SMART via IOCTL (read-only)"]
+    fn test_real_disk_health_query() {
+        for drive in ["C:", "D:", "E:"] {
+            let h = crate::disk_health::query_drive_health(drive);
+            eprintln!("{} => status={} bus={} vendor={} model={} fw={} temp={:?} smart={}/{}",
+                h.drive, h.status, h.bus, h.vendor, h.model, h.firmware, h.temperature_c,
+                h.smart_supported, h.smart_failing);
+        }
     }
 }
