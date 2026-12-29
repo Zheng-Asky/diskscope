@@ -36,12 +36,16 @@ pub struct AppSettings {
     /// Registered local cloud-sync folders (e.g. C:\Users\me\OneDrive), read-only scan sources.
     #[serde(default)]
     pub cloud_roots: Vec<String>,
+    /// Double-click action for files: "open" | "explore" | "drill".
+    #[serde(default = "default_double_click_action")]
+    pub double_click_action: String,
 }
 
 fn default_retention() -> usize { 50 }
 fn default_true() -> bool { true }
 fn default_theme() -> String { "dark".into() }
 fn default_aging_days() -> u32 { 180 }
+fn default_double_click_action() -> String { "open".into() }
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -55,6 +59,7 @@ impl Default for AppSettings {
             temp_extensions: Vec::new(),
             unc_roots: Vec::new(),
             cloud_roots: Vec::new(),
+            double_click_action: default_double_click_action(),
         }
     }
 }
@@ -114,14 +119,25 @@ pub fn load() -> AppSettings {
         .unwrap_or_default()
 }
 
+/// Normalize the double-click action to one of the supported values.
+pub fn normalize_double_click_action(s: &str) -> String {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "explore" => "explore".into(),
+        "drill" => "drill".into(),
+        _ => "open".into(),
+    }
+}
+
 pub fn save(settings: &AppSettings) -> Result<(), String> {
     let path = settings_file();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Cannot create settings directory: {}", e))?;
     }
-    let s = serde_json::to_string_pretty(settings).map_err(|e| format!("Cannot serialize settings: {}", e))?;
+    let mut clean = settings.clone();
+    clean.double_click_action = normalize_double_click_action(&clean.double_click_action);
+    let s = serde_json::to_string_pretty(&clean).map_err(|e| format!("Cannot serialize settings: {}", e))?;
     fs::write(path, s).map_err(|e| format!("Cannot save settings: {}", e))?;
-    apply(settings);
+    apply(&clean);
     Ok(())
 }
 
@@ -148,5 +164,13 @@ mod tests {
         assert!(normalize_cloud_root(r"C:\Users\..\OneDrive").is_err());
         assert!(normalize_cloud_root(r"\\server\share\OneDrive").is_err());
         assert_eq!(cloud_provider(r"C:\Users\Alice\OneDrive"), "OneDrive");
+    }
+
+    #[test]
+    fn test_double_click_action_normalization() {
+        assert_eq!(normalize_double_click_action("open"), "open");
+        assert_eq!(normalize_double_click_action("EXPLORE"), "explore");
+        assert_eq!(normalize_double_click_action(" drill "), "drill");
+        assert_eq!(normalize_double_click_action("unknown"), "open");
     }
 }

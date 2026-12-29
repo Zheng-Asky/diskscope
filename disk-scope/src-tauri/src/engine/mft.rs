@@ -410,6 +410,7 @@ fn read_mft(volume: &str, control: Option<&super::ScanControl>,
     for (disk_start, record_start, record_count) in plan {
         let mut local = 0u64;
         while local < record_count {
+            if let Some(c) = control { c.wait_if_paused() }
             if control.map(|c| c.canceled()).unwrap_or(false) {
                 unsafe { let _ = windows::Win32::Foundation::CloseHandle(handle); }
                 return Err("MFT scan cancelled".into());
@@ -703,12 +704,14 @@ pub fn scan_mft_control(
 ) -> Result<MftScanOutput, String> {
     let started = Instant::now();
     let entries = read_mft(drive, control.as_deref(), emit)?;
+    if let Some(c) = &control { c.wait_if_paused() }
     if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return Err("MFT scan cancelled".into()) }
     emit("building-tree", 0, entries.len() as u64);
     // Enforce max_files while building the tree rather than truncating raw MFT records,
     // which would orphan children whose parent record was cut off.
     let (root, top_files, duplicate_groups, file_count, dir_count, tree_truncated) =
         build_tree(entries, drive, max_depth, max_children, max_files);
+    if let Some(c) = &control { c.wait_if_paused() }
     if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return Err("MFT scan cancelled".into()) }
     let duration_ms = started.elapsed().as_millis() as u64;
     let label = format!("MFT direct read · {}ms", duration_ms);

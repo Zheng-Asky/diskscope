@@ -16,12 +16,13 @@ export interface AppSettings {
   tempExtensions: string[]
   uncRoots: string[]
   cloudRoots: string[]
+  doubleClickAction: 'open' | 'explore' | 'drill'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   exclude: [], snapshotRetention: 50, auditLogEnabled: true,
   theme: 'dark', agingDays: 180, minNodeSize: 0, tempExtensions: [],
-  uncRoots: [], cloudRoots: [],
+  uncRoots: [], cloudRoots: [], doubleClickAction: 'open',
 }
 
 /** Parse user-entered UNC roots: only well-formed `\\server\share` entries survive. */
@@ -151,7 +152,7 @@ export const api = {
 
   scanAsync: async (
     drive: string,
-    onProgress?: (p: { drive: string; phase: string; files: number; bytes: number; elapsedMs: number }) => void,
+    onProgress?: (p: { drive: string; phase: string; files: number; bytes: number; elapsedMs: number; paused?: boolean }) => void,
     onCancelled?: () => void,
   ): Promise<ScanResult> => {
     if (!isTauri()) return api.scan(drive)
@@ -179,6 +180,11 @@ export const api = {
 
   cancelScan: async (): Promise<boolean> => {
     if (isTauri()) return invoke<boolean>('cancel_scan')
+    return false
+  },
+
+  pauseScan: async (paused: boolean): Promise<boolean> => {
+    if (isTauri()) return invoke<boolean>('pause_scan', { paused })
     return false
   },
 
@@ -248,6 +254,11 @@ export const api = {
 
   openFile: async (path: string): Promise<void> => {
     if (isTauri()) return invoke<void>('open_file', { path })
+    throw new Error(t('err.browserOpen'))
+  },
+
+  revealInExplorer: async (path: string): Promise<void> => {
+    if (isTauri()) return invoke<void>('reveal_in_explorer', { path })
     throw new Error(t('err.browserOpen'))
   },
 

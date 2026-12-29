@@ -235,6 +235,18 @@ pub fn cancel_scan() -> bool {
     false
 }
 
+/// Pause or resume the running background scan.
+#[tauri::command]
+pub fn pause_scan(paused: bool) -> bool {
+    if let Ok(g) = active_scan().lock() {
+        if let Some(c) = g.as_ref() {
+            c.set_paused(paused);
+            return true
+        }
+    }
+    false
+}
+
 /// Start a background scan that emits `scan-progress` and `scan-complete` / `scan-cancelled` events.
 #[tauri::command]
 pub fn scan_drive_async(
@@ -549,6 +561,29 @@ pub fn open_file(path: String) -> Result<(), String> {
     }
 }
 
+/// Reveal an existing local file in Windows Explorer (read-only selection, no launch).
+#[tauri::command]
+pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::process::Command;
+        let p = std::path::Path::new(&path);
+        if path.starts_with(r"\\") || !p.is_absolute() || !p.exists() {
+            return Err("Only existing local paths can be revealed in Explorer".into());
+        }
+        Command::new("explorer.exe")
+            .arg(format!("/select,\"{}\"", path))
+            .spawn()
+            .map_err(|e| format!("Unable to launch Explorer: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("Windows only".into())
+    }
+}
+
 /// Risk grading: safe / protected
 #[tauri::command]
 pub fn check_risk(path: String) -> String {
@@ -677,6 +712,7 @@ pub fn save_settings(mut settings: crate::settings::AppSettings) -> Result<crate
         .filter_map(|s| crate::settings::normalize_cloud_root(s).ok())
         .filter(|s| seen.insert(s.to_ascii_lowercase()))
         .collect();
+    settings.double_click_action = crate::settings::normalize_double_click_action(&settings.double_click_action);
     crate::settings::save(&settings)?;
     prune_snapshots(settings.snapshot_retention);
     Ok(settings)

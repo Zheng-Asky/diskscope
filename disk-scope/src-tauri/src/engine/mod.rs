@@ -7,8 +7,8 @@ pub mod walker;
 use crate::models::*;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,12 +18,17 @@ pub struct ScanProgress {
     pub files: u64,
     pub bytes: u64,
     pub elapsed_ms: u64,
+    #[serde(default)]
+    pub paused: bool,
 }
 
-/// Progress/cancellation state shared by a single foreground or background scan.
+/// Progress/pause/cancellation state shared by a single foreground or background scan.
 pub struct ScanControl {
     pub cancel: AtomicBool,
-    pub started: std::time::Instant,
+    pub paused: AtomicBool,
+    pause_lock: Mutex<()>,
+    pause_cvar: Condvar,
+    started: std::time::Instant,
     last_emit_ms: std::sync::atomic::AtomicU64,
 }
 
@@ -31,12 +36,30 @@ impl ScanControl {
     pub fn new() -> Self {
         Self {
             cancel: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            pause_lock: Mutex::new(()),
+            pause_cvar: Condvar::new(),
             started: std::time::Instant::now(),
             last_emit_ms: std::sync::atomic::AtomicU64::new(0),
         }
     }
     pub fn canceled(&self) -> bool { self.cancel.load(Ordering::Relaxed) }
-    pub fn request_cancel(&self) { self.cancel.store(true, Ordering::Relaxed) }
+    pub fn request_cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.pause_cvar.notify_all();
+    }
+    pub fn is_paused(&self) -> bool { self.paused.load(Ordering::Relaxed) }
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+        self.pause_cvar.notify_all();
+    }
+    /// Park the scan thread while paused; return immediately if cancellation is requested.
+    pub fn wait_if_paused(&self) {
+        while self.is_paused() && !self.canceled() {
+            let guard = self.pause_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = self.pause_cvar.wait_timeout(guard, Duration::from_millis(100));
+        }
+    }
     pub fn elapsed_ms(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
     /// Throttle progress events to once every 150 ms.
     pub fn emit(&self, drive: &str, phase: &str, files: u64, bytes: u64,
@@ -45,7 +68,7 @@ impl ScanControl {
         let prev = self.last_emit_ms.load(Ordering::Relaxed);
         if now >= prev + 150 && self.last_emit_ms.compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
             if let Some(f) = sink {
-                f(ScanProgress { drive: drive.into(), phase: phase.into(), files, bytes, elapsed_ms: now });
+                f(ScanProgress { drive: drive.into(), phase: phase.into(), files, bytes, elapsed_ms: now, paused: self.is_paused() });
             }
         }
     }
@@ -161,6 +184,7 @@ pub fn scan_with_progress(
 ) -> Option<ScanResult> {
     let drive = drive_root(drive);
     lower_scan_priority();
+    if let Some(c) = &control { c.wait_if_paused() }
     if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
     let emit = |phase: &str, files: u64, bytes: u64| {
         if let Some(c) = &control { c.emit(&drive, phase, files, bytes, sink.as_deref()) }
@@ -174,6 +198,7 @@ pub fn scan_with_progress(
 
     let mut result = match mft_result {
         Ok(out) => {
+            if let Some(c) = &control { c.wait_if_paused() }
             if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
             // MFT succeeded: recompute category stats from the tree
             fn collect(n: &FileNode, m: &mut std::collections::HashMap<FileCategory, (u64, u64)>) {
@@ -285,3 +310,25 @@ fn get_disk_space(path: &str) -> Option<(u64, u64)> {
 
 #[cfg(not(windows))]
 fn get_disk_space(_path: &str) -> Option<(u64, u64)> { None }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pause_resume_and_cancel_wakeup() {
+        let control = Arc::new(ScanControl::new());
+        control.set_paused(true);
+        assert!(control.is_paused());
+        let c2 = control.clone();
+        let handle = std::thread::spawn(move || c2.wait_if_paused());
+        std::thread::sleep(Duration::from_millis(20));
+        control.set_paused(false);
+        handle.join().unwrap();
+
+        control.set_paused(true);
+        control.request_cancel();
+        assert!(control.canceled());
+        control.wait_if_paused();
+    }
+}

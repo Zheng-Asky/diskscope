@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(os.tmpdir(), `diskscope-policy-${process.pid}.mjs`)
 await build({
   stdin: {
-    contents: `export { api, parseUncRoots, parseCloudRoots } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles } from './src/governance.ts'`,
+    contents: `export { api, parseUncRoots, parseCloudRoots } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv, generateEfuReport } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles } from './src/governance.ts'`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -79,6 +79,24 @@ const csvResult = {
 }
 const csv = M.generateCsvReport(csvResult)
 assert.ok(csv.includes(`"'=HYPERLINK(""http://evil"")"`), 'CSV must prefix formula-like strings with an apostrophe')
+
+// EFU export: Windows FILETIME epochs, quoted paths, embedded quote escaping, virtual nodes excluded.
+const efuResult = {
+  ...result,
+  root: {
+    ...result.root,
+    children: [
+      { id: 'C:\\a.txt', name: 'a.txt', path: 'C:\\a.txt', type: 'file', size: 42, total: 42, fileCount: 1, mtime: 1700000000000, atime: 1700000001000, category: 'other' },
+      { id: 'C:\\__others__', name: 'Other', path: 'C:\\__others__', type: 'virtual', size: 0, total: 100, fileCount: 2, mtime: 0, category: 'other', children: [] },
+      { id: 'C:\\say"hi.txt', name: 'say"hi.txt', path: 'C:\\say"hi.txt', type: 'file', size: 7, total: 7, fileCount: 1, mtime: 0, category: 'other' },
+    ],
+  },
+}
+const efuLines = M.generateEfuReport(efuResult).trimEnd().split('\n')
+assert.equal(efuLines[0], 'Filename,Size,Date Modified,Date Created,Date Accessed,Attributes')
+assert.equal(efuLines.length, 3, 'EFU must contain only real files')
+assert.equal(efuLines[1], '"C:\\a.txt",42,133444736000000000,0,133444736010000000,64')
+assert.equal(efuLines[2], '"C:\\say""hi.txt",7,0,0,0,64')
 
 // Audit log CSV export preserves action, path, and formula escaping.
 const logCsv = M.generateCleanupLogCsv([{

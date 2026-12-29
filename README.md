@@ -23,13 +23,13 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 | Capability | DiskScope 0.0.1 |
 |---|---|
 | **Scan speed** | Direct NTFS `$MFT` parsing (`FSCTL_GET_NTFS_VOLUME_DATA`, batched MFT records, USA fixup) — ~seconds for 410k files as admin; automatic graceful fallback to recursive traversal under standard privileges |
-| **UAC experience** | Launching **never prompts UAC**; clicking *Scan* silently checks privileges and requests elevation once only when needed, then resumes scanning automatically |
+| **UAC experience** | Launching **never prompts UAC**; clicking *Scan* silently checks privileges and requests elevation once only when needed, then resumes scanning automatically; scans support pause / resume / cancel |
 | **Three visualizations** | Squarified Treemap (nested hierarchy), Block view, multi-color Sunburst; in-place hover highlight, no distracting native tooltips |
 | **Search** | Homegrown Everything-style query engine: `space=AND`, `\|=OR`, `!=NOT`, `< >` grouping, `*.png`, `path:`, `size:>10mb`, `size:10mb..`, `size:..1mb`, `dm:2days..7days`, `depth:`, `childcount:`, `ext:!png`, `parent:`, `infolder:`, `regex:`, `!.` and more; compiled predicates + prebuilt index + exact match count (~9ms over 50k entries) |
-| **Connected UX** | Top bar, search panel, bottom list, all three views and detail inspector share one criteria/index; click a hit to locate, double-click a file to open with the system default app |
+| **Connected UX** | Top bar, search panel, bottom list, all three views and detail inspector share one criteria/index; click a hit to locate, double-click a file to open (configurable: default app / reveal in Explorer / select only); live multi-volume capacity strip |
 | **Safe cleanup** | Right-click → cleanup list → risk grading → confirmation → `SHFileOperationW + FOF_ALLOWUNDO` (Recycle Bin); hard protection for system paths, automatic rescan afterward |
 | **Governance & dedupe** | Duplicate files via exact **SHA-256 content hashing**, large-file list, temp-file discovery, batch selection of files to keep |
-| **Reports & history** | HTML / CSV export, print-to-PDF; snapshot library, snapshot-to-snapshot diff, trend charts, daily/weekly/monthly scheduled scans |
+| **Reports & history** | HTML / CSV / JSON / Everything `.efu` export, print-to-PDF; snapshot library, snapshot-to-snapshot diff, trend charts, daily/weekly/monthly scheduled scans |
 | **Internationalization** | 10 major languages: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French, Spanish, Portuguese (Brazil), Russian; instant switcher in the top bar, auto-detects system language and persists locally, full UI / report / error localization |
 
 ---

@@ -31,6 +31,7 @@ pub struct Ctx {
 
 impl Ctx {
     fn check_cancel(&mut self) -> bool {
+        if let Some(c) = &self.control { c.wait_if_paused() }
         if self.control.as_ref().map(|c| c.canceled()).unwrap_or(false) {
             self.canceled = true;
             return true

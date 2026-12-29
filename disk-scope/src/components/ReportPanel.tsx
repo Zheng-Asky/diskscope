@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ScanResult, DiffEntry, CleanupLogEntry } from '../types'
 import { formatBytes, formatDate } from '../types'
-import { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv, type ReportTemplate } from '../report'
+import { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv, generateEfuReport, type ReportTemplate } from '../report'
 import { api } from '../api'
 import { useI18n, type MessageKey } from '../i18n'
 import { useEscape } from '../useEscape'
@@ -77,6 +77,10 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
     } finally { setBusy(false) }
   }
 
+  const exportEfu = () => {
+    triggerDownload('\ufeff' + generateEfuReport(result), `${base}.efu`, 'text/csv;charset=utf-8')
+  }
+
   const exportLog = () => {
     triggerDownload('\ufeff' + generateCleanupLogCsv(logs), 'DiskScope-cleanup-log.csv', 'text/csv;charset=utf-8')
   }
@@ -116,6 +120,7 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
                 <button className="btn btn-sm" onClick={exportPdf} disabled={!html}>{t('report.printPdf')}</button>
                 <button className="btn btn-sm" onClick={exportCsv} disabled={busy}>{busy ? t('report.generating') : t('report.exportCsv')}</button>
                 <button className="btn btn-sm" onClick={exportJson}>{t('report.exportJson')}</button>
+                <button className="btn btn-sm" onClick={exportEfu}>{t('report.exportEfu')}</button>
               </>
             ) : (
               <>

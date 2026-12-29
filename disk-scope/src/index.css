@@ -253,11 +253,17 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .legend-pct { width: 38px; text-align: right; font-size: 10px; color: var(--muted); }
 .legend-size { width: 58px; text-align: right; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-.volume-strip { height: 30px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--border); }
-.vol-label { font-size: 11px; color: var(--muted); width: 28px; }
+.volume-strip { height: 30px; flex: none; display: flex; align-items: stretch; padding: 0 6px; background: var(--bg-2); border-top: 1px solid var(--border); }
+.vol-item { flex: 1; min-width: 0; max-width: 280px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: transparent; border: 0; border-top: 2px solid transparent; border-bottom: 2px solid transparent; cursor: pointer; color: inherit; }
+.vol-item + .vol-item { border-left: 1px solid var(--border); }
+.vol-item:hover:not(:disabled) { background: var(--panel); }
+.vol-item.active { border-top-color: var(--accent); background: var(--panel); }
+.vol-item:disabled { opacity: .6; cursor: default; }
+.vol-label { font-size: 11px; font-weight: 600; color: var(--muted); min-width: 22px; text-align: left; }
+.vol-item.active .vol-label { color: var(--accent-text); }
 .vol-bar { flex: 1; height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
 .vol-used { display: block; height: 100%; }
-.vol-text { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vol-text { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Insight panel */
 .insight-side { background: var(--bg-2); border-left: 1px solid var(--border); overflow-y: auto; }

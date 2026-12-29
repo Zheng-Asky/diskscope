@@ -97,6 +97,17 @@ export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
           </label>
         </div>
 
+        <div className="settings-row">
+          <label className="settings-label">{t('settings.doubleClick')}
+            <select className="sp-input sp-small" value={settings.doubleClickAction}
+              onChange={(e) => setSettings((s) => ({ ...s, doubleClickAction: e.target.value as AppSettings['doubleClickAction'] }))}>
+              <option value="open">{t('settings.doubleOpen')}</option>
+              <option value="explore">{t('settings.doubleExplore')}</option>
+              <option value="drill">{t('settings.doubleDrill')}</option>
+            </select>
+          </label>
+        </div>
+
         <div className="settings-block">
           <label className="settings-label">{t('settings.baseExclude')}</label>
           <div className="settings-tags">

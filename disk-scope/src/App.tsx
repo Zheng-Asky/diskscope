@@ -51,6 +51,7 @@ export default function App() {
   const resultCache = useRef<Record<string, ScanResult>>({})
   const [scanning, setScanning] = useState(false)
   const [scanProgress, setScanProgress] = useState<{ phase: string; files: number; bytes: number; elapsedMs: number } | null>(null)
+  const [scanPaused, setScanPaused] = useState(false)
   const scanningRef = useRef(false)
   scanningRef.current = scanning
   const [error, setError] = useState('')
@@ -262,11 +263,12 @@ export default function App() {
       }
     }
 
-    setScanning(true); setScanProgress(null); setError(''); setDiff(null); setMultiSelected([]); setHoverPath(null); setHoverCategory(null)
+    setScanning(true); setScanProgress(null); setScanPaused(false); setError(''); setDiff(null); setMultiSelected([]); setHoverPath(null); setHoverCategory(null)
     try {
-      const data = await api.scanAsync(d, (p) => setScanProgress({
-        phase: p.phase, files: p.files, bytes: p.bytes, elapsedMs: p.elapsedMs,
-      }), () => notify(t('status.scanCancelled')))
+      const data = await api.scanAsync(d, (p) => {
+        setScanProgress({ phase: p.phase, files: p.files, bytes: p.bytes, elapsedMs: p.elapsedMs })
+        if (p.paused !== undefined) setScanPaused(p.paused)
+      }, () => notify(t('status.scanCancelled')))
       resultCache.current[d] = data
       setResult(data)
       setCurrent(data.root)
@@ -278,7 +280,7 @@ export default function App() {
     } catch (e) {
       if ((e as Error).message !== 'SCAN_CANCELLED') setError((e as Error).message)
     } finally {
-      setScanning(false); setScanProgress(null)
+      setScanning(false); setScanProgress(null); setScanPaused(false)
     }
   }, [drive, drives, scanning, notify, t])
 
@@ -296,7 +298,11 @@ export default function App() {
     if (n.type === 'virtual') { setSelected(n); return }
     if (n.type !== 'dir' || !n.children) {
       setSelected(n)
-      api.openFile(n.path).catch((e: Error) => notify(t('insight.openFailed', { msg: e.message })))
+      if (settings.doubleClickAction === 'explore') {
+        api.revealInExplorer(n.path).catch((e: Error) => notify(t('insight.openFailed', { msg: e.message })))
+      } else if (settings.doubleClickAction !== 'drill') {
+        api.openFile(n.path).catch((e: Error) => notify(t('insight.openFailed', { msg: e.message })))
+      }
       return
     }
     setCurrent(n)
@@ -304,7 +310,7 @@ export default function App() {
     setSelected(null)
     setMultiSelected([])
     setFilterCategory(null)
-  }, [notify, t])
+  }, [notify, t, settings.doubleClickAction])
 
   const gotoCrumb = (idx: number) => {
     setBreadcrumb((b) => b.slice(0, idx + 1))
@@ -551,8 +557,7 @@ export default function App() {
   }
 
   const usedBytes = result?.meta.totalBytes || 0
-  const driveInfo = drives.find((d) => d.name === drive)
-  const volumePct = driveInfo && driveInfo.total > 0 ? ((driveInfo.total - driveInfo.free) / driveInfo.total) * 100 : 0
+  const localVolumes = drives.filter((d) => d.kind !== 'unc' && d.kind !== 'cloud' && d.total > 0)
   const selectedCount = cleanupItems.filter((i) => i.risk === 'safe').length
   const diffLabels: Record<DiffEntry['kind'], MessageKey> = {
     added: 'diff.added', grown: 'diff.grown', shrunk: 'diff.shrunk', removed: 'diff.removed',
@@ -775,7 +780,7 @@ export default function App() {
             )}
             {scanning && (
               <div className="scanning-overlay">
-                <span>{t('view.scanning')}</span>
+                <span>{scanPaused ? t('status.scanPaused') : t('view.scanning')}</span>
                 {scanProgress && (
                   <span className="scan-progress-text">
                     {t('status.scanProgress', {
@@ -784,6 +789,10 @@ export default function App() {
                     })}
                   </span>
                 )}
+                <button className="btn btn-sm" onClick={() => {
+                  const next = !scanPaused
+                  void api.pauseScan(next).then((ok) => { if (ok) setScanPaused(next) })
+                }}>{scanPaused ? t('nav.resumeScan') : t('nav.pauseScan')}</button>
                 <button className="btn btn-sm" onClick={() => void api.cancelScan()}>{t('nav.cancelScan')}</button>
               </div>
             )}
@@ -799,14 +808,25 @@ export default function App() {
               hoverCategory={hoveredCategory} onHoverCategory={setHoverCategory} onToggle={setFilterCategory} />
           </div>
 
-          <div className="volume-strip">
-            <span className="vol-label">{drive || '—'}</span>
-            <div className="vol-bar"><i className="vol-used c-series-1" style={{ width: `${volumePct}%` }} /></div>
-            <span className="vol-text">{t('view.usedOf', {
-              used: formatBytes(driveInfo ? driveInfo.total - driveInfo.free : 0),
-              total: formatBytes(driveInfo?.total || 0),
-              pct: volumePct.toFixed(0),
-            })}</span>
+          <div className="volume-strip" aria-label={t('side.dataSource')}>
+            {localVolumes.map((d) => {
+              const pct = Math.min(100, Math.max(0, ((d.total - d.free) / d.total) * 100))
+              return (
+                <button key={d.name}
+                  className={`vol-item${d.name === drive ? ' active' : ''}`}
+                  onClick={() => switchDrive(d.name)} disabled={scanning}
+                  title={`${d.name} · ${t('view.usedOf', {
+                    used: formatBytes(d.total - d.free),
+                    total: formatBytes(d.total),
+                    pct: pct.toFixed(0),
+                  })}`}>
+                  <span className="vol-label">{d.name}</span>
+                  <div className="vol-bar"><i className="vol-used c-series-1" style={{ width: `${pct}%` }} /></div>
+                  <span className="vol-text">{pct.toFixed(0)}%</span>
+                </button>
+              )
+            })}
+            {localVolumes.length === 0 && <span className="vol-text">{drive || '—'}</span>}
           </div>
         </main>
 

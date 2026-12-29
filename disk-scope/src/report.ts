@@ -131,6 +131,25 @@ export function generateCsvReport(result: ScanResult): string {
   return out
 }
 
+/** Everything File List (EFU) export for interop with Everything and WizTree imports. */
+export function generateEfuReport(result: ScanResult): string {
+  const FILETIME_EPOCH_OFFSET_MS = 11644473600000n
+  const toFiletime = (ms: number): string => {
+    if (!Number.isFinite(ms) || ms <= 0) return '0'
+    return ((BigInt(Math.floor(ms)) + FILETIME_EPOCH_OFFSET_MS) * 10000n).toString()
+  }
+  const lines = ['Filename,Size,Date Modified,Date Created,Date Accessed,Attributes']
+  const walk = (n: FileNode) => {
+    if (n.type === 'file') {
+      const escaped = n.path.replace(/"/g, '""')
+      lines.push(`"${escaped}",${n.size},${toFiletime(n.mtime)},0,${toFiletime(n.atime || n.mtime)},64`)
+    }
+    if (n.children) n.children.forEach(walk)
+  }
+  walk(result.root)
+  return lines.join('\n') + '\n'
+}
+
 /** Export the persistent cleanup/undo audit log as CSV (one row per affected item). */
 export function generateCleanupLogCsv(entries: CleanupLogEntry[]): string {
   let out = ['Time', 'Batch ID', 'Action', 'Path', 'OK', 'Message', 'Freed Bytes']
