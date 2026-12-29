@@ -84,6 +84,20 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
+/// Append a timestamped diagnostic line to %APPDATA%\DiskScope\debug.log (best-effort).
+pub(crate) fn debug_log(msg: &str) {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let dir = std::path::PathBuf::from(appdata).join("DiskScope");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let line = format!("{} {}\n", now_ms(), msg);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("debug.log")) {
+                use std::io::Write;
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+    }
+}
+
 /// Persist snapshots under %APPDATA%\DiskScope\snapshots (not %TEMP%, which gets cleaned).
 /// Migrates legacy %TEMP%\diskscope-snapshots exactly once and removes copied originals so
 /// deleted snapshots never reappear.
@@ -134,17 +148,19 @@ pub async fn disk_health(drive: String) -> DiskHealth {
 #[tauri::command]
 pub fn is_admin() -> bool {
     #[cfg(windows)]
-    unsafe {
-        windows::Win32::UI::Shell::IsUserAnAdmin().as_bool()
-    }
+    let admin = unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() };
     #[cfg(not(windows))]
-    false
+    let admin = false;
+    debug_log(&format!("is_admin -> {}", admin));
+    admin
 }
 
 /// Retrieve the pending drive passed on elevated restart (consumed once)
 #[tauri::command]
 pub fn get_pending_scan(state: State<'_, PendingScan>) -> Option<String> {
-    state.0.lock().ok().and_then(|mut g| g.take())
+    let pending = state.0.lock().ok().and_then(|mut g| g.take());
+    debug_log(&format!("get_pending_scan -> {:?}", pending));
+    pending
 }
 
 /// Restart self as administrator and automatically scan the specified drive
@@ -228,6 +244,7 @@ fn restart_as_admin_blocking(drive: &str) -> Result<(), String> {
                 SW_SHOWNORMAL,
             )
         };
+        debug_log(&format!("restart_as_admin drive={} shell_ret={}", drive, ret.0 as isize));
         if (ret.0 as isize) <= 32 {
             return Err(format!("Elevated launch failed (code {})", ret.0 as isize));
         }
@@ -283,6 +300,7 @@ pub fn scan_drive_async(
     max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>,
 ) -> Result<(), String> {
     let drive = validate_drive(&drive)?;
+    debug_log(&format!("scan_drive_async start drive={}", drive));
     let control = std::sync::Arc::new(engine::ScanControl::new());
     {
         let mut g = active_scan().lock().map_err(|_| "Scan state unavailable".to_string())?;
@@ -296,6 +314,12 @@ pub fn scan_drive_async(
     let final_sink = sink.clone();
     let app_done = app.clone();
     let done_drive = drive.clone();
+    // Emit an immediate "starting" progress event so the UI shows active scanning
+    // right away instead of waiting for the 150ms throttle or the first chunk.
+    let _ = app.emit("scan-progress", engine::ScanProgress {
+        drive: done_drive.clone(), phase: "starting".into(),
+        files: 0, bytes: 0, elapsed_ms: 0, paused: false,
+    });
     std::thread::spawn(move || {
         let result = engine::scan_with_progress(
             &done_drive,
@@ -306,11 +330,16 @@ pub fn scan_drive_async(
         );
         if let Ok(mut g) = active_scan().lock() { *g = None }
         if control.canceled() {
+            debug_log(&format!("scan_drive_async cancelled drive={}", done_drive));
             let _ = app_done.emit("scan-cancelled", serde_json::json!({ "drive": done_drive }));
         } else if let Some(res) = result {
+            debug_log(&format!("scan_drive_async complete drive={} files={} engine={}",
+                res.meta.drive, res.meta.file_count, res.meta.engine));
             authorize_drive(&res.meta.drive);
             control.emit(&done_drive, "done", res.meta.file_count, res.meta.total_bytes, Some(final_sink.as_ref()));
             let _ = app_done.emit("scan-complete", res);
+        } else {
+            debug_log(&format!("scan_drive_async no result drive={}", done_drive));
         }
     });
     Ok(())

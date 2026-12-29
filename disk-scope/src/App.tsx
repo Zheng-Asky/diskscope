@@ -56,6 +56,7 @@ export default function App() {
   const [showElevateNotice, setShowElevateNotice] = useState(false)
   const scanningRef = useRef(false)
   scanningRef.current = scanning
+  const scanLockRef = useRef(false)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
 
@@ -178,6 +179,8 @@ export default function App() {
 
   // Drive to scan automatically after an elevated restart (consumed once)
   const autoScanRef = useRef<string | null>(null)
+  const pendingScanRead = useRef(false)
+  const [autoScanTick, setAutoScanTick] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -187,9 +190,17 @@ export default function App() {
     api.isAdmin().then((v) => { if (!cancelled) setIsAdmin(v) }).catch(() => {})
     api.undoCount().then((n) => { if (!cancelled) setUndoCount(n) }).catch(() => {})
     // After an elevated restart: read the --scan argument and start scanning
-    api.getPendingScan().then((pending) => {
-      if (pending && !cancelled) { autoScanRef.current = pending; setDrive(pending) }
-    }).catch(() => {})
+    // Consume the one-shot pending scan only once; setDrive alone is a no-op when
+    // loadDrives already selected the same letter, so bump a tick to force the auto-scan effect.
+    if (!pendingScanRead.current) {
+      pendingScanRead.current = true
+      api.getPendingScan().then((pending) => {
+        if (!pending) return
+        autoScanRef.current = pending
+        setDrive(pending)
+        setAutoScanTick((n) => n + 1)
+      }).catch(() => {})
+    }
     // Scheduled scan completion event: refresh the snapshot library and notify
     if ('__TAURI_INTERNALS__' in window) {
       import('@tauri-apps/api/event').then(({ listen }) => {
@@ -246,7 +257,8 @@ export default function App() {
 
   const doScan = useCallback(async (targetDrive?: string, skipElevation = false) => {
     const d = targetDrive || drive
-    if (!d || scanningRef.current) return
+    if (!d || scanLockRef.current) return
+    scanLockRef.current = true
     // Keep the selected drive and the scan result in sync when an explicit target drive is passed.
     if (d !== driveRef.current) { driveRef.current = d; setDrive(d) }
 
@@ -265,6 +277,7 @@ export default function App() {
           notify(t('status.elevating'))
           await api.restartAsAdmin(d)
           // On successful restart the current process exits on the Rust side, so execution never reaches here
+          scanLockRef.current = false
           return
         } catch (e) {
           // User canceled UAC or elevation failed: fall back to a standard-privilege scan without blocking
@@ -292,6 +305,7 @@ export default function App() {
     } catch (e) {
       if ((e as Error).message !== 'SCAN_CANCELLED') setError((e as Error).message)
     } finally {
+      scanLockRef.current = false
       setScanning(false); setScanProgress(null); setScanPaused(false)
     }
   }, [drive, drives, scanning, notify, t])
@@ -303,7 +317,7 @@ export default function App() {
       autoScanRef.current = null
       doScan(target)
     }
-  }, [drive, scanning, doScan])
+  }, [drive, scanning, doScan, autoScanTick])
 
   const drill = useCallback((n: FileNode) => {
     // Virtual "Other N items" nodes aggregate hidden children: never drill into or open them.

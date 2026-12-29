@@ -19,6 +19,7 @@ pub fn run(pending_scan: Option<String>) {
         .setup(|app| {
             crate::settings::apply(&crate::settings::load());
             commands::restore_schedule(app.handle().clone());
+            commands::debug_log("app setup ok");
             Ok(())
         })
         .manage(commands::PendingScan(std::sync::Mutex::new(pending_scan)))
