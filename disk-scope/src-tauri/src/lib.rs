@@ -28,6 +28,7 @@ pub fn run(pending_scan: Option<String>) {
         .manage(commands::PendingScan(std::sync::Mutex::new(pending_scan)))
         .invoke_handler(tauri::generate_handler![
             commands::health,
+            commands::log_ui,
             commands::disk_health,
             commands::resolve_owners,
             commands::is_admin,

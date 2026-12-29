@@ -118,6 +118,10 @@ export const api = {
     ? invoke<{ ok: boolean; version: string; engine: string }>('health')
     : req<{ ok: boolean; version: string; engine: string }>('/api/health'),
 
+  logUi: (msg: string): Promise<void> => isTauri()
+    ? invoke<void>('log_ui', { msg })
+    : Promise.resolve(),
+
   drives: async () => {
     if (isTauri()) return { drives: await invoke<DriveInfo[]>('list_drives') }
     return req<{ drives: DriveInfo[] }>('/api/drives')
@@ -156,23 +160,38 @@ export const api = {
     onCancelled?: () => void,
   ): Promise<ScanResult> => {
     if (!isTauri()) return api.scan(drive)
-    const { listen } = await import('@tauri-apps/api/event')
+    const trace = (m: string) => { void api.logUi(`scanAsync ${m} drive=${drive}`) }
+    const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
+      Promise.race([p, new Promise<T>((_, rej) => window.setTimeout(() => rej(new Error(`timeout ${label}`)), ms))])
+    trace('start')
     let unProgress: (() => void) | undefined
     let unDone: (() => void) | undefined
     let unCancel: (() => void) | undefined
     let unFailed: (() => void) | undefined
+    let listenersReady = false
     try {
-      return await new Promise<ScanResult>((resolve, reject) => {
+      const { listen } = await withTimeout(import('@tauri-apps/api/event'), 3000, 'event module')
+      trace('event module loaded')
+      const waitListeners = new Promise<ScanResult>((resolve, reject) => {
         void (async () => {
-          unProgress = await listen<{ drive: string; phase: string; files: number; bytes: number; elapsedMs: number }>(
-            'scan-progress', (e) => onProgress?.(e.payload))
-          unCancel = await listen('scan-cancelled', () => reject(new Error('SCAN_CANCELLED')))
-          unFailed = await listen<{ message: string }>('scan-failed', (e) => reject(new Error(e.payload.message)))
-          unDone = await listen<ScanResult>('scan-complete', (e) => resolve(e.payload))
+          unProgress = await withTimeout(listen<{ drive: string; phase: string; files: number; bytes: number; elapsedMs: number }>(
+            'scan-progress', (e) => onProgress?.(e.payload)), 3000, 'listen progress')
+          unCancel = await withTimeout(listen('scan-cancelled', () => reject(new Error('SCAN_CANCELLED'))), 3000, 'listen cancel')
+          unFailed = await withTimeout(listen<{ message: string }>('scan-failed', (e) => reject(new Error(e.payload.message))), 3000, 'listen failed')
+          unDone = await withTimeout(listen<ScanResult>('scan-complete', (e) => resolve(e.payload)), 3000, 'listen complete')
+          listenersReady = true
+          trace('listeners ready; invoking scan_drive_async')
           await invoke('scan_drive_async', { drive })
-        })().catch(reject)
+          trace('scan_drive_async returned')
+        })().catch((e) => { trace(`error ${(e as Error).message}`); reject(e) })
       })
+      return await waitListeners
     } catch (e) {
+      if (!listenersReady) {
+        // Event subscription failed or timed out: still complete the scan via direct IPC.
+        trace('event channel unavailable; fallback to scan_drive')
+        return invoke<ScanResult>('scan_drive', { drive })
+      }
       if ((e as Error).message === 'SCAN_CANCELLED') onCancelled?.()
       throw e
     } finally {

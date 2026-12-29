@@ -85,6 +85,12 @@ fn now_ms() -> u64 {
 }
 
 /// Append a timestamped diagnostic line to %APPDATA%\DiskScope\debug.log (best-effort).
+/// Receive lightweight UI trace lines from the frontend for scan troubleshooting.
+#[tauri::command]
+pub fn log_ui(msg: String) {
+    debug_log(&format!("UI {}", msg));
+}
+
 pub(crate) fn debug_log(msg: &str) {
     if let Ok(appdata) = std::env::var("APPDATA") {
         let dir = std::path::PathBuf::from(appdata).join("DiskScope");

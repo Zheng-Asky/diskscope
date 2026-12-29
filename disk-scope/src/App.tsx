@@ -257,6 +257,7 @@ export default function App() {
 
   const doScan = useCallback(async (targetDrive?: string, skipElevation = false) => {
     const d = targetDrive || drive
+    void api.logUi(`doScan enter d=${d} locked=${scanLockRef.current} skipElevation=${skipElevation}`)
     if (!d || scanLockRef.current) return
     scanLockRef.current = true
     // Keep the selected drive and the scan result in sync when an explicit target drive is passed.
@@ -269,6 +270,7 @@ export default function App() {
       || (d.startsWith('\\\\') ? 'unc' : 'local')
     if (!skipElevation && '__TAURI_INTERNALS__' in window && sourceKind === 'local') {
       const admin = await api.isAdmin().catch(() => false)
+      void api.logUi(`doScan admin=${admin} sourceKind=${sourceKind}`)
       if (!admin) {
         setShowElevateNotice(true)
         // Let the notice paint before Windows takes focus with the UAC dialog.
@@ -289,6 +291,7 @@ export default function App() {
 
     setShowElevateNotice(false)
     setScanning(true); setScanProgress(null); setScanPaused(false); setError(''); setDiff(null); setMultiSelected([]); setHoverPath(null); setHoverCategory(null)
+    void api.logUi(`doScan invoking scanAsync d=${d}`)
     try {
       const data = await api.scanAsync(d, (p) => {
         setScanProgress({ phase: p.phase, files: p.files, bytes: p.bytes, elapsedMs: p.elapsedMs })
@@ -302,7 +305,9 @@ export default function App() {
       setFilterCategory(null)
       setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
       notify(t('status.scanDone', { n: data.meta.fileCount.toLocaleString(), sec: (data.meta.durationMs / 1000).toFixed(1) }))
+      void api.logUi(`doScan done d=${d} files=${data.meta.fileCount}`)
     } catch (e) {
+      void api.logUi(`doScan failed d=${d} msg=${(e as Error).message}`)
       if ((e as Error).message !== 'SCAN_CANCELLED') setError((e as Error).message)
     } finally {
       scanLockRef.current = false
