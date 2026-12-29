@@ -250,7 +250,7 @@ const de: Messages = {
   'sched.thu': 'Do',
   'sched.fri': 'Fr',
   'sched.sat': 'Sa',
-  'sched.note': 'Hinweis: Der Planer prüft alle 10 Sekunden und startet zur exakt konfigurierten lokalen Zeit; bei wöchentlich/monatlich lassen sich Wochentag oder Tag festlegen. Beim Beenden stoppt der Planer und muss beim nächsten Start erneut aktiviert werden.',
+  'sched.note': 'Hinweis: Der Planer prüft jede Sekunde und startet zur exakt konfigurierten lokalen Zeit; bei wöchentlich/monatlich lassen sich Wochentag oder Tag festlegen. Die Einstellungen werden lokal gespeichert und beim nächsten Start automatisch wiederhergestellt.',
   'sched.close': 'Schließen',
   'sched.apply': 'Einstellungen anwenden',
   'sched.enabled': 'Geplanter Scan aktiviert',
@@ -334,6 +334,16 @@ const de: Messages = {
   'queryErr.prefix': 'Syntaxfehler: {msg}',
   'err.browserOpen': 'Lokale Dateien können im Browser-Vorschaumodus nicht geöffnet werden; nutzen Sie DiskScope.exe',
   'err.browserElevate': 'Rechteerhöhung wird im Browser-Modus nicht unterstützt',
+  'err.browserUndo': 'Sitzungsweises Rückgängig ist nur in der Desktop-Version verfügbar',
+  'cleanup.undo': 'Letzte Bereinigung rückgängig (Ctrl+Z)',
+  'cleanup.undoDone': 'Rückgängig abgeschlossen: {n} Element(e) wiederhergestellt',
+  'cleanup.undoFailed': 'Rückgängig fehlgeschlagen: {msg}',
+  'report.auditTab': 'Aktionsprotokoll',
+  'report.auditExport': 'Protokoll als CSV exportieren',
+  'report.auditEmpty': 'Noch keine Bereinigungsvorgänge protokolliert',
+  'report.auditCleanup': 'Bereinigung',
+  'report.auditUndo': 'Rückgängig',
+  'report.auditItems': 'Elemente',
 }
 
 export default de

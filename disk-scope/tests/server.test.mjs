@@ -11,9 +11,8 @@ import path from 'node:path'
 
 const requireCjs = createRequire(import.meta.url)
 const root = path.resolve(import.meta.dirname, '..')
-const PORT = 5199 + (process.pid % 200)
-const BASE = `http://127.0.0.1:${PORT}`
 const TOKEN = 'a'.repeat(48)
+let BASE = ''
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'diskscope-e2e-'))
 const snapDir = path.join(tmp, 'snapshots')
 const scanDir = path.join(tmp, 'scan')
@@ -25,7 +24,7 @@ writeFileSync(path.join(scanDir, 'dup-copy.bin'), 'identical-content')
 const child = spawn(process.execPath, [path.join(root, 'server/scan-server.cjs')], {
   env: {
     ...process.env,
-    DISKSCOPE_PORT: String(PORT),
+    DISKSCOPE_PORT: '0',
     DISKSCOPE_TOKEN: TOKEN,
     DISKSCOPE_SNAPSHOT_DIR: snapDir,
   },
@@ -33,14 +32,18 @@ const child = spawn(process.execPath, [path.join(root, 'server/scan-server.cjs')
 })
 
 async function waitReady() {
-  for (let i = 0; i < 50; i++) {
-    try {
-      const r = await fetch(`${BASE}/api/health`)
-      if (r.ok) return
-    } catch (_) { /* still starting */ }
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  throw new Error('scan server did not start')
+  const addr = await new Promise((resolve, reject) => {
+    let output = ''
+    const timer = setTimeout(() => reject(new Error(`scan server did not start: ${output}`)), 10000)
+    child.stdout.on('data', (chunk) => {
+      output += chunk.toString()
+      const m = output.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/)
+      if (m) { clearTimeout(timer); resolve(m[1]) }
+    })
+    child.stderr.on('data', (chunk) => { output += chunk.toString() })
+    child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`scan server exited (${code}): ${output}`)) })
+  })
+  BASE = addr
 }
 
 async function api(p, opts = {}) {

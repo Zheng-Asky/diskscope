@@ -20,12 +20,15 @@ interface Props {
   onSelect: (n: FileNode) => void
   onDrill: (n: FileNode) => void
   selectedId?: string
+  hoverPath?: string | null
   filterCategory?: string | null
+  onHoverPath?: (path: string | null) => void
   onCleanup?: (n: FileNode) => void
 }
 
 // Block view: equal-sized cells sorted by size, color-coded by type/directory, hover shows share
-export default function BlockView({ root, onSelect, onDrill, selectedId, filterCategory, onCleanup }: Props) {
+export default function BlockView({ root, onSelect, onDrill, selectedId, hoverPath, filterCategory,
+  onHoverPath, onCleanup }: Props) {
   const { t } = useI18n()
   const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
   const tipRef = useRef<HTMLDivElement>(null)
@@ -56,7 +59,7 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
   const total = root.total || 1
 
   return (
-    <div className="block-view" onMouseLeave={() => setHoverNode(null)}>
+    <div className="block-view" onMouseLeave={() => { setHoverNode(null); onHoverPath?.(null) }}>
       <div className="block-grid">
         {items.map((n, i) => {
           const isDir = n.type === 'dir'
@@ -64,17 +67,18 @@ export default function BlockView({ root, onSelect, onDrill, selectedId, filterC
           const pct = (n.total / total) * 100
           const isActive = selectedId === n.id
           const dim = filterCategory && !isDir && n.category !== filterCategory
+          const hovered = hoverPath === n.path
           const hue = isDir ? hueOf(n.name, i) : null
           return (
             <button
               key={n.id}
-              className={`block-card ${isActive ? 'active' : ''}${dim ? ' dim' : ''}`}
+              className={`block-card ${isActive ? 'active' : ''}${hovered ? ' hovered' : ''}${dim ? ' dim' : ''}`}
               onClick={() => onSelect(n)}
               onDoubleClick={() => onDrill(n)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(n) }}
-              onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(n) }}
+              onMouseEnter={(e) => { placeTip(e.clientX, e.clientY); setHoverNode(n); onHoverPath?.(n.path) }}
               onMouseMove={(e) => placeTip(e.clientX, e.clientY)}
-              onMouseLeave={() => setHoverNode(null)}
+              onMouseLeave={() => { setHoverNode(null); onHoverPath?.(null) }}
             >
               <span
                 className={`block-bar ${hue ? '' : `c-series-${idx}`}`}

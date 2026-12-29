@@ -250,7 +250,7 @@ const ja: Messages = {
   'sched.thu': '木',
   'sched.fri': '金',
   'sched.sat': '土',
-  'sched.note': '注：スケジューラは10秒ごとに確認し、設定したローカル時刻に正確に実行します。週次/月次では曜日または日付を指定できます。終了時に停止し、次回起動時に再び有効化する必要があります。',
+  'sched.note': '注：スケジューラは1秒ごとに確認し、設定したローカル時刻に正確に実行します。週次/月次では曜日または日付を指定できます。設定はローカルに保存され、次回起動時に自動的に復元されます。',
   'sched.close': '閉じる',
   'sched.apply': '設定を適用',
   'sched.enabled': 'スケジュールスキャンを有効にしました',
@@ -334,6 +334,16 @@ const ja: Messages = {
   'queryErr.prefix': '構文エラー：{msg}',
   'err.browserOpen': 'ブラウザープレビューではローカルファイルを開けません。DiskScope.exe をご利用ください',
   'err.browserElevate': 'ブラウザーモードでは権限昇格をサポートしません',
+  'err.browserUndo': 'セッション内の元に戻すはデスクトップ版のみ利用できます',
+  'cleanup.undo': '直前の削除を元に戻す (Ctrl+Z)',
+  'cleanup.undoDone': '復元完了：{n} 件を元に戻しました',
+  'cleanup.undoFailed': '復元に失敗しました：{msg}',
+  'report.auditTab': '操作ログ',
+  'report.auditExport': 'ログを CSV で書き出す',
+  'report.auditEmpty': '削除操作の記録はまだありません',
+  'report.auditCleanup': '削除',
+  'report.auditUndo': '元に戻す',
+  'report.auditItems': '件数',
 }
 
 export default ja

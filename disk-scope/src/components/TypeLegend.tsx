@@ -9,17 +9,19 @@ interface Stat { category: FileCategory; bytes: number; count: number }
 interface Props {
   stats: Stat[]
   active: string | null
+  hoverCategory?: FileCategory | null
+  onHoverCategory?: (c: FileCategory | null) => void
   onToggle: (c: FileCategory | null) => void
 }
 
 const order: FileCategory[] = ['video', 'image', 'document', 'archive', 'code', 'system', 'audio', 'other']
 
-export default function TypeLegend({ stats, active, onToggle }: Props) {
+export default function TypeLegend({ stats, active, hoverCategory, onHoverCategory, onToggle }: Props) {
   const { t } = useI18n()
   const map = new Map(stats.map((s) => [s.category, s]))
   const total = stats.reduce((s, x) => s + x.bytes, 0) || 1
   return (
-    <div className="legend">
+    <div className="legend" onMouseLeave={() => onHoverCategory?.(null)}>
       <div className="legend-head">{t('view.typeLegend')} <span className="legend-hint">{t('view.clickToFilter')}</span></div>
       {order.map((cat) => {
         const s = map.get(cat)
@@ -29,7 +31,8 @@ export default function TypeLegend({ stats, active, onToggle }: Props) {
         return (
           <button
             key={cat}
-            className={`legend-row ${active === cat ? 'active' : ''}`}
+            className={`legend-row ${active === cat ? 'active' : ''}${hoverCategory === cat ? ' hovered' : ''}`}
+            onMouseEnter={() => onHoverCategory?.(cat)}
             onClick={() => onToggle(active === cat ? null : cat)}
           >
             <i className={`dot c-series-${idx}`} />

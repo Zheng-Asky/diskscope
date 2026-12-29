@@ -250,7 +250,7 @@ const en: Messages = {
   'sched.thu': 'Thu',
   'sched.fri': 'Fri',
   'sched.sat': 'Sat',
-  'sched.note': 'Note: the scheduler checks every 10 seconds and triggers at the exact configured local time; weekly/monthly schedules support a specific weekday or day of month. It stops when the app exits and must be re-enabled on next launch (settings are saved locally).',
+  'sched.note': 'Note: the scheduler checks every second and triggers at the exact configured local time; weekly/monthly schedules support a specific weekday or day of month. Settings are persisted locally and automatically restored on next launch.',
   'sched.close': 'Close',
   'sched.apply': 'Apply Settings',
   'sched.enabled': 'Scheduled scan enabled',
@@ -334,6 +334,16 @@ const en: Messages = {
   'queryErr.prefix': 'Syntax error: {msg}',
   'err.browserOpen': 'Cannot open local files in browser preview mode; use the DiskScope.exe desktop app',
   'err.browserElevate': 'Elevation is not supported in browser mode',
+  'err.browserUndo': 'Session undo is available in the desktop build only',
+  'cleanup.undo': 'Undo Last Cleanup (Ctrl+Z)',
+  'cleanup.undoDone': 'Undo complete: {n} item(s) restored',
+  'cleanup.undoFailed': 'Undo failed: {msg}',
+  'report.auditTab': 'Audit Log',
+  'report.auditExport': 'Export Log CSV',
+  'report.auditEmpty': 'No cleanup operations recorded yet',
+  'report.auditCleanup': 'Cleanup',
+  'report.auditUndo': 'Undo',
+  'report.auditItems': 'Items',
 }
 
 export default en

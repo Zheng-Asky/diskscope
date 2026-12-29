@@ -250,7 +250,7 @@ const es: Messages = {
   'sched.thu': 'Jue',
   'sched.fri': 'Vie',
   'sched.sat': 'Sáb',
-  'sched.note': 'Nota: el programador comprueba cada 10 segundos y se activa a la hora local exacta configurada; semanal/mensual permite elegir el día de la semana o del mes. Se detiene al salir y debe reactivarse al reiniciar.',
+  'sched.note': 'Nota: el programador comprueba cada segundo y se activa a la hora local exacta configurada; semanal/mensual permite elegir el día de la semana o del mes. La configuración se guarda localmente y se restaura automáticamente al reiniciar.',
   'sched.close': 'Cerrar',
   'sched.apply': 'Aplicar ajustes',
   'sched.enabled': 'Análisis programado activado',
@@ -334,6 +334,16 @@ const es: Messages = {
   'queryErr.prefix': 'Error de sintaxis: {msg}',
   'err.browserOpen': 'No se pueden abrir archivos locales en el modo vista previa; use DiskScope.exe',
   'err.browserElevate': 'La elevación no está admitida en el modo navegador',
+  'err.browserUndo': 'Deshacer por sesión solo está disponible en la versión de escritorio',
+  'cleanup.undo': 'Deshacer última limpieza (Ctrl+Z)',
+  'cleanup.undoDone': 'Deshecho: {n} elemento(s) restaurados',
+  'cleanup.undoFailed': 'No se pudo deshacer: {msg}',
+  'report.auditTab': 'Registro de acciones',
+  'report.auditExport': 'Exportar registro CSV',
+  'report.auditEmpty': 'Aún no hay operaciones de limpieza registradas',
+  'report.auditCleanup': 'Limpieza',
+  'report.auditUndo': 'Deshacer',
+  'report.auditItems': 'Elementos',
 }
 
 export default es

@@ -2,9 +2,11 @@
 // Licensed under the MIT License (see LICENSE).
 
 import { useEffect, useRef, useState } from 'react'
-import type { ScanResult, DiffEntry } from '../types'
-import { generateHtmlReport, generateCsvReport } from '../report'
-import { useI18n } from '../i18n'
+import type { ScanResult, DiffEntry, CleanupLogEntry } from '../types'
+import { formatBytes, formatDate } from '../types'
+import { generateHtmlReport, generateCsvReport, generateCleanupLogCsv } from '../report'
+import { api } from '../api'
+import { useI18n, type MessageKey } from '../i18n'
 import { useEscape } from '../useEscape'
 
 interface Props {
@@ -28,8 +30,10 @@ function download(content: string, filename: string, mime: string): number {
 
 export default function ReportPanel({ result, diff, onClose }: Props) {
   const { t } = useI18n()
+  const [tab, setTab] = useState<'report' | 'audit'>('report')
   const [html, setHtml] = useState('')
   const [busy, setBusy] = useState(false)
+  const [logs, setLogs] = useState<CleanupLogEntry[]>([])
   const printRef = useRef<HTMLIFrameElement>(null)
   useEscape(onClose)
   const revokeTimers = useRef<number[]>([])
@@ -44,6 +48,10 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   useEffect(() => {
     setHtml(generateHtmlReport(result, diff || undefined))
   }, [result, diff])
+
+  useEffect(() => {
+    if (tab === 'audit') api.cleanupLog().then(setLogs).catch(() => setLogs([]))
+  }, [tab])
 
   const d = new Date()
   const p2 = (n: number) => String(n).padStart(2, '0')
@@ -64,6 +72,10 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
     } finally { setBusy(false) }
   }
 
+  const exportLog = () => {
+    triggerDownload('\ufeff' + generateCleanupLogCsv(logs), 'DiskScope-cleanup-log.csv', 'text/csv;charset=utf-8')
+  }
+
   const exportPdf = () => {
     const frame = printRef.current
     if (!frame || !frame.contentWindow) return
@@ -72,22 +84,63 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
     win.print()
   }
 
+  const orderedLogs = [...logs].reverse()
+  const actionLabel: Record<string, MessageKey> = {
+    cleanup: 'report.auditCleanup', undo: 'report.auditUndo',
+  }
+
   return (
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal-report" onClick={(e) => e.stopPropagation()}>
         <div className="report-head">
           <h3>{t('report.title')}</h3>
+          <div className="report-tabs">
+            <button className={tab === 'report' ? 'active' : ''} onClick={() => setTab('report')}>{t('report.preview')}</button>
+            <button className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>{t('report.auditTab')}</button>
+          </div>
           <div className="report-actions">
-            <button className="btn btn-sm" onClick={exportHtml} disabled={!html}>{t('report.exportHtml')}</button>
-            <button className="btn btn-sm" onClick={exportPdf} disabled={!html}>{t('report.printPdf')}</button>
-            <button className="btn btn-sm" onClick={exportCsv} disabled={busy}>{busy ? t('report.generating') : t('report.exportCsv')}</button>
+            {tab === 'report' ? (
+              <>
+                <button className="btn btn-sm" onClick={exportHtml} disabled={!html}>{t('report.exportHtml')}</button>
+                <button className="btn btn-sm" onClick={exportPdf} disabled={!html}>{t('report.printPdf')}</button>
+                <button className="btn btn-sm" onClick={exportCsv} disabled={busy}>{busy ? t('report.generating') : t('report.exportCsv')}</button>
+              </>
+            ) : (
+              <>
+                <button className="btn btn-sm" onClick={() => api.cleanupLog().then(setLogs).catch(() => {})}>{t('side.load')}</button>
+                <button className="btn btn-sm" onClick={exportLog} disabled={logs.length === 0}>{t('report.auditExport')}</button>
+              </>
+            )}
             <button className="btn-icon" onClick={onClose} title={t('report.close')}>×</button>
           </div>
         </div>
-        <div className="report-tip">
-          {t('report.tip')}
-        </div>
-        <iframe ref={printRef} className="report-frame" srcDoc={html} title={t('report.preview')} />
+        {tab === 'report' ? (
+          <>
+            <div className="report-tip">{t('report.tip')}</div>
+            <iframe ref={printRef} className="report-frame" srcDoc={html} title={t('report.preview')} />
+          </>
+        ) : (
+          <div className="audit-list">
+            {orderedLogs.length === 0 && <div className="gov-empty">{t('report.auditEmpty')}</div>}
+            {orderedLogs.map((e) => (
+              <div key={e.id} className="audit-batch">
+                <div className="audit-batch-head">
+                  <span className={`badge ${e.action === 'undo' ? 'badge-warn' : ''}`}>{t(actionLabel[e.action] || 'report.auditCleanup')}</span>
+                  <span className="audit-date">{formatDate(e.at)}</span>
+                  <span>{t('report.auditItems')}: {e.succeeded} / {e.failed}</span>
+                  <span>{t('cleanup.freed')}: {formatBytes(e.freedBytes)}</span>
+                </div>
+                {e.items.map((it, i) => (
+                  <div key={`${e.id}-${i}`} className={`cleanup-log-row ${it.ok ? 'ok' : 'bad'}`}>
+                    <span>{it.ok ? '✓' : '✕'}</span>
+                    <span className="cleanup-log-path" title={it.path}>{it.path}</span>
+                    <span>{it.message}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

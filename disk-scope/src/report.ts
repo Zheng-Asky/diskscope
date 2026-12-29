@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import type { ScanResult, DiffEntry, FileNode } from './types'
+import type { ScanResult, DiffEntry, FileNode, CleanupLogEntry } from './types'
 import { t, getLocale, type MessageKey } from './i18n'
 
 function fmt(n: number): string {
@@ -106,5 +106,23 @@ export function generateCsvReport(result: ScanResult): string {
     if (n.children) n.children.forEach(walk)
   }
   walk(result.root)
+  return out
+}
+
+/** Export the persistent cleanup/undo audit log as CSV (one row per affected item). */
+export function generateCleanupLogCsv(entries: CleanupLogEntry[]): string {
+  let out = ['Time', 'Batch ID', 'Action', 'Path', 'OK', 'Message', 'Freed Bytes']
+    .map(csvCell).join(',') + '\n'
+  for (const e of entries) {
+    for (const item of e.items) {
+      const freed = e.action === 'cleanup' && item.ok
+        ? Math.round(e.freedBytes / Math.max(1, e.succeeded))
+        : 0
+      out += [
+        new Date(e.at).toISOString(), e.id, e.action, item.path,
+        item.ok ? 'yes' : 'no', item.message, freed,
+      ].map(csvCell).join(',') + '\n'
+    }
+  }
   return out
 }

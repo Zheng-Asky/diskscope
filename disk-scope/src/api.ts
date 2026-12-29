@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, HashResult, ScheduleConfig } from './types'
+import type { DriveInfo, ScanResult, Snapshot, DiffEntry, CleanupResult, CleanupLogEntry, HashResult, ScheduleConfig } from './types'
 import { t } from './i18n'
 import { generateHtmlReport, generateCsvReport } from './report'
 import policy from '../shared/policy.json'
@@ -123,6 +123,21 @@ export const api = {
       items: paths.map((p) => ({ path: p, ok: true, message: res.message })),
       toRecycleBin: false,
     }
+  },
+
+  cleanupLog: async (): Promise<CleanupLogEntry[]> => {
+    if (isTauri()) return invoke<CleanupLogEntry[]>('get_cleanup_log')
+    return [] // Browser demo mode performs no real deletion
+  },
+
+  undoCount: async (): Promise<number> => {
+    if (isTauri()) return invoke<number>('can_undo_cleanup')
+    return 0
+  },
+
+  undoCleanup: async (): Promise<CleanupLogEntry> => {
+    if (isTauri()) return invoke<CleanupLogEntry>('undo_cleanup')
+    throw new Error(t('err.browserUndo'))
   },
 
   openFile: async (path: string): Promise<void> => {

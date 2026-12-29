@@ -250,7 +250,7 @@ const ptBR: Messages = {
   'sched.thu': 'Qui',
   'sched.fri': 'Sex',
   'sched.sat': 'Sáb',
-  'sched.note': 'Nota: o agendador verifica a cada 10 segundos e executa no horário local exato configurado; semanal/mensal permite escolher o dia da semana ou do mês. Ele para ao sair e deve ser reativado na próxima inicialização.',
+  'sched.note': 'Nota: o agendador verifica a cada segundo e executa no horário local exato configurado; semanal/mensal permite escolher o dia da semana ou do mês. As configurações ficam salvas localmente e são restauradas automaticamente na próxima inicialização.',
   'sched.close': 'Fechar',
   'sched.apply': 'Aplicar configurações',
   'sched.enabled': 'Análise agendada ativada',
@@ -334,6 +334,16 @@ const ptBR: Messages = {
   'queryErr.prefix': 'Erro de sintaxe: {msg}',
   'err.browserOpen': 'Não é possível abrir arquivos locais no modo de visualização; use o DiskScope.exe',
   'err.browserElevate': 'Elevação não é suportada no modo navegador',
+  'err.browserUndo': 'Desfazer na sessão está disponível apenas na versão desktop',
+  'cleanup.undo': 'Desfazer última limpeza (Ctrl+Z)',
+  'cleanup.undoDone': 'Desfeito: {n} item(ns) restaurados',
+  'cleanup.undoFailed': 'Falha ao desfazer: {msg}',
+  'report.auditTab': 'Registro de ações',
+  'report.auditExport': 'Exportar registro CSV',
+  'report.auditEmpty': 'Nenhuma operação de limpeza registrada ainda',
+  'report.auditCleanup': 'Limpeza',
+  'report.auditUndo': 'Desfazer',
+  'report.auditItems': 'Itens',
 }
 
 export default ptBR

@@ -250,7 +250,7 @@ const fr: Messages = {
   'sched.thu': 'Jeu',
   'sched.fri': 'Ven',
   'sched.sat': 'Sam',
-  'sched.note': 'Remarque : le planificateur vérifie toutes les 10 secondes et se déclenche à l’heure locale exacte configurée ; hebdomadaire/mensuel permet de choisir le jour de la semaine ou du mois. Il s’arrête à la fermeture et doit être réactivé au prochain lancement.',
+  'sched.note': 'Remarque : le planificateur vérifie chaque seconde et se déclenche à l’heure locale exacte configurée ; hebdomadaire/mensuel permet de choisir le jour de la semaine ou du mois. Les paramètres sont enregistrés localement et restaurés automatiquement au prochain lancement.',
   'sched.close': 'Fermer',
   'sched.apply': 'Appliquer',
   'sched.enabled': 'Analyse planifiée activée',
@@ -334,6 +334,16 @@ const fr: Messages = {
   'queryErr.prefix': 'Erreur de syntaxe : {msg}',
   'err.browserOpen': 'Impossible d’ouvrir les fichiers locaux en mode aperçu navigateur ; utilisez DiskScope.exe',
   'err.browserElevate': 'L’élévation n’est pas prise en charge en mode navigateur',
+  'err.browserUndo': 'L’annulation de session est disponible uniquement dans la version bureau',
+  'cleanup.undo': 'Annuler le dernier nettoyage (Ctrl+Z)',
+  'cleanup.undoDone': 'Annulation terminée : {n} élément(s) restauré(s)',
+  'cleanup.undoFailed': 'Échec de l’annulation : {msg}',
+  'report.auditTab': 'Journal des actions',
+  'report.auditExport': 'Exporter le journal CSV',
+  'report.auditEmpty': 'Aucune opération de nettoyage enregistrée',
+  'report.auditCleanup': 'Nettoyage',
+  'report.auditUndo': 'Annuler',
+  'report.auditItems': 'Éléments',
 }
 
 export default fr

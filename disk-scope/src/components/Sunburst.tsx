@@ -11,6 +11,8 @@ interface Props {
   onSelect: (n: FileNode) => void
   onDrill: (n: FileNode) => void
   selectedId?: string
+  hoverPath?: string | null
+  onHoverPath?: (path: string | null) => void
   onCleanup?: (n: FileNode) => void
 }
 
@@ -36,7 +38,7 @@ function arcPath(cx: number, cy: number, r0: number, r1: number, a0: number, a1:
 // Highly distinguishable hue wheel (golden-angle distribution so neighboring folders differ strongly)
 const HUES = [210, 160, 25, 340, 280, 95, 195, 45, 310, 130, 5, 255]
 
-export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanup }: Props) {
+export default function Sunburst({ root, onSelect, onDrill, selectedId, hoverPath, onHoverPath, onCleanup }: Props) {
   const { t } = useI18n()
   const [hoverId, setHoverId] = useState<string | null>(null)
   // Position the floating card via DOM ref so mouse movement never re-renders all arcs.
@@ -79,14 +81,14 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
     return out
   }, [root])
 
-  const activeId = hoverId || selectedId
+  const activeId = hoverId || hoverPath || selectedId
   const hovered = hoverId ? arcs.find((a) => a.node.id === hoverId) : null
   const centerNode = hovered?.node || root
 
   return (
     <div className="sunburst-wrap">
       <svg viewBox={`0 0 ${W} ${H}`} className="sunburst-svg" role="img" aria-label={t('view.sunburst')}
-        onMouseLeave={() => { mouseRef.current = null }}
+        onMouseLeave={() => { mouseRef.current = null; setHoverId(null); onHoverPath?.(null) }}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
           const x = (e.clientX - r.left) / r.width * W
@@ -124,8 +126,8 @@ export default function Sunburst({ root, onSelect, onDrill, selectedId, onCleanu
               onClick={() => onSelect(a.node)}
               onDoubleClick={() => onDrill(a.node)}
               onContextMenu={(e) => { e.preventDefault(); onCleanup?.(a.node) }}
-              onMouseEnter={() => setHoverId(a.node.id)}
-              onMouseLeave={() => setHoverId(null)}
+              onMouseEnter={() => { setHoverId(a.node.id); onHoverPath?.(a.node.path) }}
+              onMouseLeave={() => { setHoverId(null); onHoverPath?.(null) }}
             >
             </path>
           )

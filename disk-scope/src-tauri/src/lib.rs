@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
+mod audit;
 mod cleanup;
 mod commands;
 mod engine;
@@ -31,6 +32,9 @@ pub fn run(pending_scan: Option<String>) {
             commands::compare_snapshot,
             commands::compare_snapshots,
             commands::cleanup_files,
+            commands::get_cleanup_log,
+            commands::can_undo_cleanup,
+            commands::undo_cleanup,
             commands::check_risk,
             commands::check_risk_batch,
             commands::open_file,

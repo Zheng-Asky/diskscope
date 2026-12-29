@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(os.tmpdir(), `diskscope-policy-${process.pid}.mjs`)
 await build({
   stdin: {
-    contents: `export { api } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'`,
+    contents: `export { api } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateCleanupLogCsv } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -79,6 +79,14 @@ const csvResult = {
 }
 const csv = M.generateCsvReport(csvResult)
 assert.ok(csv.includes(`"'=HYPERLINK(""http://evil"")"`), 'CSV must prefix formula-like strings with an apostrophe')
+
+// Audit log CSV export preserves action, path, and formula escaping.
+const logCsv = M.generateCleanupLogCsv([{
+  id: 'batch-1', at: 1700000000000, action: 'cleanup', succeeded: 1, failed: 0,
+  freedBytes: 12, toRecycleBin: true,
+  items: [{ path: '=cmd|calc', ok: true, message: 'Moved to Recycle Bin' }],
+}])
+assert.ok(logCsv.includes(",cleanup,'=cmd|calc,yes,"), 'audit CSV must include action and escape formula-like paths')
 
 // Malformed size values must not be silently truncated to a valid number.
 const malformed = M.compileEverythingQuery('size:1.2.3mb')

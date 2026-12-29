@@ -249,7 +249,7 @@ export const zhCN = {
   'sched.thu': '周四',
   'sched.fri': '周五',
   'sched.sat': '周六',
-  'sched.note': '说明：调度器每 10 秒检查一次，按本地日历在设定的精确时间触发；每周/每月可指定星期或日期。进程退出后调度停止，下次启动需重新启用（配置保存在本机）。',
+  'sched.note': '说明：调度器按本地时间每秒检查，在设定的精确时刻触发；每周/每月可指定星期或日期。配置保存在本机，应用重启后自动恢复调度。',
   'sched.close': '关闭',
   'sched.apply': '应用设置',
   'sched.enabled': '定时扫描已启用',
@@ -333,6 +333,16 @@ export const zhCN = {
   'queryErr.prefix': '查询语法错误：{msg}',
   'err.browserOpen': '浏览器预览模式无法打开本地文件，请使用 DiskScope.exe 桌面版',
   'err.browserElevate': '浏览器模式不支持提权',
+  'err.browserUndo': '会话级撤销仅在桌面版可用',
+  'cleanup.undo': '撤销上次清理（Ctrl+Z）',
+  'cleanup.undoDone': '撤销完成：已还原 {n} 项',
+  'cleanup.undoFailed': '撤销失败：{msg}',
+  'report.auditTab': '操作日志',
+  'report.auditExport': '导出日志 CSV',
+  'report.auditEmpty': '暂无清理操作记录',
+  'report.auditCleanup': '清理',
+  'report.auditUndo': '撤销',
+  'report.auditItems': '项目数',
 } as const
 
 export type MessageKey = keyof typeof zhCN

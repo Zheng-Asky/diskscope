@@ -22,9 +22,12 @@ interface Props {
   onClear: () => void
   onClose: () => void
   onExecuted: (result: CleanupResult) => void
+  undoCount: number
+  onUndo: () => Promise<void>
 }
 
-export default function CleanupPanel({ items, onRemove, onClear, onClose, onExecuted }: Props) {
+export default function CleanupPanel({ items, onRemove, onClear, onClose, onExecuted,
+  undoCount, onUndo }: Props) {
   const { t } = useI18n()
   const [executing, setExecuting] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -84,6 +87,9 @@ export default function CleanupPanel({ items, onRemove, onClear, onClose, onExec
             ))}
           </div>
           <div className="modal-actions">
+            {undoCount > 0 && (
+              <button className="btn" onClick={() => void onUndo().then(onClose)}>{t('cleanup.undo')}</button>
+            )}
             <button className="btn primary" onClick={onClose}>{t('cleanup.done')}</button>
           </div>
         </div>

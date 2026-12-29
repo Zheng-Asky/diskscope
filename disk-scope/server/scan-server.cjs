@@ -339,7 +339,8 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`DiskScope scan server listening on http://127.0.0.1:${PORT}`)
+  const actual = typeof server.address() === 'object' && server.address() ? server.address().port : PORT
+  console.log(`DiskScope scan server listening on http://127.0.0.1:${actual}`)
   console.log('Local API token loaded from user-local token file (not exposed via /api/health)')
 })
 

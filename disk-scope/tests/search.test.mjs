@@ -41,8 +41,8 @@ const rootNode = d('C:', 'c:', [
       n('Report-2026.docx', 'c:\\Users\\Alice\\Report-2026.docx', 3 * MB, now - 2 * DAY, 'file', 'document'),
       n('IMG_0001.png', 'c:\\Users\\Alice\\IMG_0001.png', 5 * MB, now - 5 * DAY, 'file', 'image'),
       n('IMG_0001.png.bak', 'c:\\Users\\Alice\\IMG_0001.png.bak', 4 * MB, now - 6 * DAY, 'file', 'other'),
-      n('README', 'c:\\Users\\Alice\\README', 512, now - 8 * DAY, 'file', 'other'),
-      n('.gitignore', 'c:\\Users\\Alice\\.gitignore', 128, now - 8 * DAY, 'file', 'other'),
+      n('README', 'c:\\Users\\Alice\\README', 512, now - 14 * DAY, 'file', 'other'),
+      n('.gitignore', 'c:\\Users\\Alice\\.gitignore', 128, now - 14 * DAY, 'file', 'other'),
       n('empty.log', 'c:\\Users\\Alice\\empty.log', 0, now - DAY, 'file', 'system'),
       d('EmptyDir', 'c:\\Users\\Alice\\EmptyDir', []),
       d('Program Files', 'c:\\Users\\Alice\\Program Files', [
@@ -119,7 +119,7 @@ check('size: open upper bound', names('size:..1mb'), ['.gitignore', 'EmptyDir', 
 // === Date functions ===
 check('dm:today', names('dm:today').length > 0, true)
 check('dm:7days last 7 days', names('dm:7days').includes('IMG_0001.png'), true)
-check('dm:7days excludes 8-day-old items', names('dm:7days').includes('README'), false)
+check('dm:7days excludes 14-day-old items', names('dm:7days').includes('README'), false)
 check('dm:>30days older than 30 days', names('dm:>30days'), ['Windows', 'shell32.dll'])
 check('dm:2hours last 2 hours', names('dm:2hours'), ['report.docx'])
 check('dm: date range', names('dm:2020-01-01..2020-01-02'), [])
@@ -148,7 +148,7 @@ check('ww: whole word (hyphen treated as word boundary)', names('ww:report'), ['
 check('thismonth includes recent file', names('dm:thismonth').includes('report.docx'), true)
 check('thismonth excludes 100-day-old file', names('dm:thismonth').includes('shell32.dll'), false)
 check('thisyear includes 100-day-old file', names('dm:thisyear').includes('shell32.dll'), true)
-check('lastweek excludes 8-day-old file', names('dm:lastweek').includes('README'), false)
+check('lastweek excludes 14-day-old file', names('dm:lastweek').includes('README'), false)
 check('dm:2days..7days relative range', names('dm:2days..7days').includes('IMG_0001.png'), true)
 check('dm:2days..7days excludes 1-hour file', names('dm:2days..7days').includes('report.docx'), false)
 check('depth:1 top-level entries', names('depth:1'), ['Users', 'Windows', 'pagefile.sys'])

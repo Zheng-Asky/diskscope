@@ -12,7 +12,9 @@ interface Props {
   onSelect: (n: FileNode) => void
   onDrill: (n: FileNode) => void
   selectedId?: string
+  hoverPath?: string | null
   filterCategory?: string | null
+  onHoverPath?: (path: string | null) => void
   onCleanup?: (n: FileNode) => void
 }
 
@@ -107,7 +109,8 @@ function dirColor(depth: number): string {
   return palette[Math.min(depth, palette.length - 1)]
 }
 
-export default function Treemap({ root, onSelect, onDrill, selectedId, filterCategory, onCleanup }: Props) {
+export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath, filterCategory,
+  onHoverPath, onCleanup }: Props) {
   const { t } = useI18n()
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 800, h: 480 })
@@ -137,12 +140,12 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
 
   const total = root.total || 1
   const hovered = hoverIdx !== null ? rects[hoverIdx] : null
-  const activeId = hovered?.node.id || selectedId
+  const activeId = hovered?.node.id || hoverPath || selectedId
 
   return (
     <div ref={wrapRef} className="treemap-wrap">
       <svg width={size.w} height={size.h} className="treemap-svg" role="img" aria-label={t('view.treemap')}
-        onMouseLeave={() => { mouseRef.current = null }}
+        onMouseLeave={() => { mouseRef.current = null; setHoverIdx(null); onHoverPath?.(null) }}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
           const x = (e.clientX - r.left) / r.width * size.w
@@ -177,8 +180,8 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, filterCat
               }}
               onDoubleClick={() => { if (r.node.type === 'file') onDrill(r.node) }}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onCleanup?.(r.node) }}
-              onMouseEnter={() => setHoverIdx(i)}
-              onMouseLeave={() => setHoverIdx(null)}
+              onMouseEnter={() => { setHoverIdx(i); onHoverPath?.(r.node.path) }}
+              onMouseLeave={() => { setHoverIdx(null); onHoverPath?.(null) }}
             >
               <rect
                 x={r.x + 1} y={r.y + 1}

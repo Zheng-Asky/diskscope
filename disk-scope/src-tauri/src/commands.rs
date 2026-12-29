@@ -302,6 +302,40 @@ pub fn cleanup_files(paths: Vec<String>) -> CleanupResult {
     crate::cleanup::cleanup(paths)
 }
 
+/// Persistent cleanup / undo audit log (oldest first).
+#[tauri::command]
+pub fn get_cleanup_log() -> Vec<crate::audit::CleanupLogEntry> {
+    crate::audit::read_all()
+}
+
+/// Number of cleanup batches available for session-level undo.
+#[tauri::command]
+pub fn can_undo_cleanup() -> usize {
+    crate::audit::undo_count()
+}
+
+/// Undo the last cleanup batch via Recycle Bin FO_UNDO and record the action in the audit log.
+#[tauri::command]
+pub fn undo_cleanup() -> Result<crate::audit::CleanupLogEntry, String> {
+    let paths = crate::audit::pop_undo()
+        .ok_or_else(|| "No cleanup batch to undo in this session".to_string())?;
+    let outcome = crate::audit::undo_paths(&paths);
+    let (restored, warning) = match outcome {
+        Ok(n) => (n, None),
+        Err(e) => (0, Some(format!("{}; items remain in the Recycle Bin for manual restore", e))),
+    };
+    let items: Vec<CleanupItemResult> = paths.into_iter().enumerate().map(|(i, path)| CleanupItemResult {
+        ok: warning.is_none() && i < restored,
+        message: warning.clone().unwrap_or_else(|| {
+            if i < restored { "Restored from Recycle Bin".into() }
+            else { "No matching Recycle Bin item found".into() }
+        }),
+        path,
+    }).collect();
+    let succeeded = items.iter().filter(|i| i.ok).count();
+    crate::audit::append("undo", succeeded, items.len() - succeeded, 0, true, items)
+}
+
 /// Double-click to open a file: launch with the system default association (verb=NULL, no elevation, no command execution)
 #[tauri::command]
 pub fn open_file(path: String) -> Result<(), String> {

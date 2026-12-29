@@ -252,6 +252,7 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     let mut freed = 0u64;
     let mut all_recyclable = true;
     let mut deleted_dirs: Vec<String> = Vec::new();
+    let mut succeeded_paths: Vec<String> = Vec::new();
 
     for path in paths {
         match is_safe_to_delete(&path) {
@@ -269,10 +270,12 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
                 match move_to_recycle_bin(&safe_path) {
                     Ok(()) => {
                         succeeded += 1;
-                        freed += size;
+                        freed = freed.saturating_add(size);
                         all_recyclable &= recyclable;
+                        let done_path = safe_path.to_string_lossy().into_owned();
+                        succeeded_paths.push(done_path.clone());
                         results.push(CleanupItemResult {
-                            path: safe_path.to_string_lossy().into_owned(),
+                            path: done_path,
                             ok: true,
                             message: if recyclable {
                                 "Moved to Recycle Bin".into()
@@ -293,10 +296,18 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
         }
     }
 
+    let to_recycle_bin = all_recyclable && succeeded > 0;
+    if succeeded > 0 {
+        crate::audit::push_undo(succeeded_paths);
+        if let Err(e) = crate::audit::append("cleanup", succeeded, failed, freed, to_recycle_bin, results.clone()) {
+            eprintln!("[diskscope] Cleanup audit log failed: {}", e);
+        }
+    }
+
     CleanupResult {
         ok: failed == 0,
         succeeded, failed, freed_bytes: freed, items: results,
-        to_recycle_bin: all_recyclable && succeeded > 0,
+        to_recycle_bin,
     }
 }
 

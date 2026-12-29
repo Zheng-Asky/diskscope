@@ -250,7 +250,7 @@ const zhTW: Messages = {
   'sched.thu': '週四',
   'sched.fri': '週五',
   'sched.sat': '週六',
-  'sched.note': '說明：排程器每 10 秒檢查一次，依本地日曆在設定的精確時間觸發；每週/每月可指定星期或日期。程式結束後排程停止，下次啟動需重新啟用（設定保存在本機）。',
+  'sched.note': '說明：排程器依本地時間每秒檢查，在設定的精確時刻觸發；每週/每月可指定星期或日期。設定保存在本機，應用程式重新啟動後自動恢復排程。',
   'sched.close': '關閉',
   'sched.apply': '套用設定',
   'sched.enabled': '排程掃描已啟用',
@@ -334,6 +334,16 @@ const zhTW: Messages = {
   'queryErr.prefix': '查詢語法錯誤：{msg}',
   'err.browserOpen': '瀏覽器預覽模式無法開啟本機檔案，請使用 DiskScope.exe 桌面版',
   'err.browserElevate': '瀏覽器模式不支援提權',
+  'err.browserUndo': '工作階段復原僅在桌面版可用',
+  'cleanup.undo': '復原上次清理（Ctrl+Z）',
+  'cleanup.undoDone': '復原完成：已還原 {n} 項',
+  'cleanup.undoFailed': '復原失敗：{msg}',
+  'report.auditTab': '操作日誌',
+  'report.auditExport': '匯出日誌 CSV',
+  'report.auditEmpty': '尚無清理操作記錄',
+  'report.auditCleanup': '清理',
+  'report.auditUndo': '復原',
+  'report.auditItems': '項目數',
 }
 
 export default zhTW

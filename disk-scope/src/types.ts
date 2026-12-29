@@ -92,6 +92,17 @@ export interface CleanupResult {
   toRecycleBin: boolean
 }
 
+export interface CleanupLogEntry {
+  id: string
+  at: number
+  action: 'cleanup' | 'undo'
+  succeeded: number
+  failed: number
+  freedBytes: number
+  toRecycleBin: boolean
+  items: CleanupItemResult[]
+}
+
 export interface HashResult {
   groups: { hash: string; size: number; files: string[] }[]
   hashed: number

@@ -250,7 +250,7 @@ const ko: Messages = {
   'sched.thu': '목',
   'sched.fri': '금',
   'sched.sat': '토',
-  'sched.note': '참고: 스케줄러는 10초마다 확인하며 설정한 로컬 시간에 정확히 실행됩니다. 주간/월간은 요일 또는 날짜를 지정할 수 있습니다. 프로그램 종료 시 중지되며 다음 실행 시 다시 활성화해야 합니다.',
+  'sched.note': '참고: 스케줄러는 매초 확인하며 설정한 로컬 시간에 정확히 실행됩니다. 주간/월간은 요일 또는 날짜를 지정할 수 있습니다. 설정은 로컬에 저장되며 다음 실행 시 자동으로 복원됩니다.',
   'sched.close': '닫기',
   'sched.apply': '설정 적용',
   'sched.enabled': '예약 스캔이 활성화되었습니다',
@@ -334,6 +334,16 @@ const ko: Messages = {
   'queryErr.prefix': '구문 오류: {msg}',
   'err.browserOpen': '브라우저 미리보기에서는 로컬 파일을 열 수 없습니다. DiskScope.exe를 사용하세요',
   'err.browserElevate': '브라우저 모드에서는 권한 상승을 지원하지 않습니다',
+  'err.browserUndo': '세션 되돌리기는 데스크톱 버전에서만 사용할 수 있습니다',
+  'cleanup.undo': '마지막 정리 되돌리기 (Ctrl+Z)',
+  'cleanup.undoDone': '되돌리기 완료: {n}개 항목 복원',
+  'cleanup.undoFailed': '되돌리기 실패: {msg}',
+  'report.auditTab': '작업 로그',
+  'report.auditExport': '로그 CSV 내보내기',
+  'report.auditEmpty': '기록된 정리 작업이 없습니다',
+  'report.auditCleanup': '정리',
+  'report.auditUndo': '되돌리기',
+  'report.auditItems': '항목 수',
 }
 
 export default ko

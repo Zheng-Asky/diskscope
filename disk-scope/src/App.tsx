@@ -57,6 +57,8 @@ export default function App() {
   const [current, setCurrent] = useState<FileNode | null>(null)
   const [breadcrumb, setBreadcrumb] = useState<FileNode[]>([])
   const [selected, setSelected] = useState<FileNode | null>(null)
+  const [hoverPath, setHoverPath] = useState<string | null>(null)
+  const [hoverCategory, setHoverCategory] = useState<FileCategory | null>(null)
   const [filterCategory, setFilterCategory] = useState<FileCategory | null>(null)
   const [query, setQuery] = useState('')
   const [showSearch, setShowSearch] = useState(false)
@@ -65,6 +67,14 @@ export default function App() {
   const quickTimer = useRef<number | null>(null)
   // Full-volume search index: reuse while the scan result is unchanged; shared by the search panel and list
   const searchIndex: SearchIndex | null = useMemo(() => result ? buildIndex(result.root) : null, [result])
+  // Resolve the hovered node's category for cross-view legend highlighting (O(1) lookup).
+  const pathToCategory = useMemo(() =>
+    new Map(searchIndex?.entries.map((e) => [e.node.path, e.node.category]) || []), [searchIndex])
+  const hoveredCategory = hoverCategory || (hoverPath ? pathToCategory.get(hoverPath) || null : null)
+  const onHoverPath = useCallback((path: string | null) => {
+    setHoverPath(path)
+    if (path !== null) setHoverCategory(null)
+  }, [])
 
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [selectedSnapId, setSelectedSnapId] = useState<string | null>(null)
@@ -73,6 +83,7 @@ export default function App() {
   const [deleting, setDeleting] = useState(false)
   const [diff, setDiff] = useState<{ label: string; entries: DiffEntry[] } | null>(null)
   const [compareBase, setCompareBase] = useState<string | null>(null)
+  const [undoCount, setUndoCount] = useState(0)
   const [cleanupItems, setCleanupItems] = useState<CleanupItem[]>([])
   const cleanupPathsRef = useRef<Set<string>>(new Set())
   cleanupPathsRef.current = new Set(cleanupItems.map((i) => i.path))
@@ -118,6 +129,7 @@ export default function App() {
     let unlisten: (() => void) | null = null
     loadDrives(); loadSnapshots()
     api.isAdmin().then((v) => { if (!cancelled) setIsAdmin(v) }).catch(() => {})
+    api.undoCount().then((n) => { if (!cancelled) setUndoCount(n) }).catch(() => {})
     // After an elevated restart: read the --scan argument and start scanning
     api.getPendingScan().then((pending) => {
       if (pending && !cancelled) { autoScanRef.current = pending; setDrive(pending) }
@@ -139,7 +151,7 @@ export default function App() {
   const switchDrive = useCallback((d: string) => {
     if (!d || d === drive) return
     setDrive(d)
-    setDiff(null); setSelected(null); setFilterCategory(null)
+    setDiff(null); setSelected(null); setHoverPath(null); setHoverCategory(null); setFilterCategory(null)
     setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
     setError('')
     const cached = resultCache.current[d]
@@ -176,7 +188,7 @@ export default function App() {
       }
     }
 
-    setScanning(true); setError(''); setDiff(null)
+    setScanning(true); setError(''); setDiff(null); setHoverPath(null); setHoverCategory(null)
     try {
       const data = await api.scan(d)
       resultCache.current[d] = data
@@ -251,11 +263,30 @@ export default function App() {
     }
   }, [result, notify, t])
 
+  const doUndo = useCallback(async () => {
+    try {
+      const entry = await api.undoCleanup()
+      setUndoCount(await api.undoCount().catch(() => 0))
+      notify(t('cleanup.undoDone', { n: entry.succeeded }))
+      const target = entry.items.find((i) => i.ok)?.path
+      const driveLetter = target && /^[A-Za-z]:/.test(target) ? `${target[0].toUpperCase()}:` : driveRef.current
+      if (driveLetter && driveRef.current === driveLetter) doScan(driveLetter)
+    } catch (e) {
+      notify(t('cleanup.undoFailed', { msg: (e as Error).message }))
+    }
+  }, [doScan, notify, t])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'SELECT') {
         if (e.key === 'Escape') { (target as HTMLInputElement).blur() }
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && undoCount > 0 &&
+          !showTrend && !showGovernance && !showReport && !showSchedule && !showCleanup && !showHelp) {
+        e.preventDefault()
+        void doUndo()
         return
       }
       if (e.key === '/') { e.preventDefault(); setShowSearch(true); window.setTimeout(() => searchRef.current?.focus(), 0) }
@@ -270,7 +301,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showCleanup, showHelp])
+  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showCleanup, showHelp, undoCount, doUndo])
 
   const saveSnapshot = async () => {
     if (!result) return notify(t('side.scanFirst'))
@@ -291,7 +322,8 @@ export default function App() {
       }
       setResult(snap.result); setCurrent(snap.result.root)
       setBreadcrumb([snap.result.root]); setSelected(null); setDiff(null)
-      setFilterCategory(null); setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
+      setHoverPath(null); setHoverCategory(null); setFilterCategory(null)
+      setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
       notify(t('side.snapshotLoaded', { name: snap.name }))
     } catch (e) { notify(t('side.loadFailed', { msg: (e as Error).message })) }
   }
@@ -400,6 +432,7 @@ export default function App() {
   const onCleanupExecuted = async (res: CleanupResult) => {
     notify(t('cleanup.doneToast', { n: res.succeeded, size: formatBytes(res.freedBytes) }))
     setCleanupItems([])
+    api.undoCount().then(setUndoCount).catch(() => {})
     // Capture the drive at cleanup time; skip the rescan if the user has switched drives meanwhile.
     const target = drive
     if (res.succeeded > 0) {
@@ -617,13 +650,16 @@ export default function App() {
               </div>
             ) : view === 'treemap' ? (
               <Treemap root={current || result.root} onSelect={setSelected} onDrill={drill}
-                selectedId={selected?.id} filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])} />
+                selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
+                filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])} />
             ) : view === 'block' ? (
               <BlockView root={current || result.root} onSelect={setSelected} onDrill={drill}
-                selectedId={selected?.id} filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])} />
+                selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
+                filterCategory={filterCategory} onCleanup={(n) => addCleanup([n])} />
             ) : (
               <Sunburst root={current || result.root} onSelect={setSelected} onDrill={drill}
-                selectedId={selected?.id} onCleanup={(n) => addCleanup([n])} />
+                selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
+                onCleanup={(n) => addCleanup([n])} />
             )}
             {scanning && result && <div className="scanning-overlay">{t('view.scanning')}</div>}
           </div>
@@ -631,8 +667,10 @@ export default function App() {
           <div className="lower-area">
             <TreeList node={current || result?.root || { id: '', name: '', path: '', type: 'dir', size: 0, total: 0, fileCount: 0, mtime: 0, category: 'other', children: [] }}
               onSelect={setSelected} onDrill={drill} selectedId={selected?.id}
+              hoverPath={hoverPath} onHoverPath={onHoverPath}
               filterCategory={filterCategory} criteria={criteria} onCleanup={(n) => addCleanup([n])} />
-            <TypeLegend stats={result?.typeStats || []} active={filterCategory} onToggle={setFilterCategory} />
+            <TypeLegend stats={result?.typeStats || []} active={filterCategory}
+              hoverCategory={hoveredCategory} onHoverCategory={setHoverCategory} onToggle={setFilterCategory} />
           </div>
 
           <div className="volume-strip">
@@ -678,7 +716,8 @@ export default function App() {
           onRemove={(path) => setCleanupItems((p) => p.filter((i) => i.path !== path))}
           onClear={() => setCleanupItems([])}
           onClose={() => setShowCleanup(false)}
-          onExecuted={onCleanupExecuted} />
+          onExecuted={onCleanupExecuted}
+          undoCount={undoCount} onUndo={doUndo} />
       )}
 
       {showReport && result && (
