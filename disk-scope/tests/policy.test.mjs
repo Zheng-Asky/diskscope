@@ -95,8 +95,8 @@ const efuResult = {
 const efuLines = M.generateEfuReport(efuResult).trimEnd().split('\n')
 assert.equal(efuLines[0], 'Filename,Size,Date Modified,Date Created,Date Accessed,Attributes')
 assert.equal(efuLines.length, 3, 'EFU must contain only real files')
-assert.equal(efuLines[1], '"C:\\a.txt",42,133444736000000000,0,133444736010000000,64')
-assert.equal(efuLines[2], '"C:\\say""hi.txt",7,0,0,0,64')
+assert.equal(efuLines[1], '"C:\\a.txt",42,133444736000000000,0,133444736010000000,')
+assert.equal(efuLines[2], '"C:\\say""hi.txt",7,0,0,0,')
 
 // Audit log CSV export preserves action, path, and formula escaping.
 const logCsv = M.generateCleanupLogCsv([{

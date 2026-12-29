@@ -80,7 +80,10 @@ export default function App() {
   const quickTimer = useRef<number | null>(null)
   // Full-volume search index: reuse while the scan result is unchanged; shared by the search panel and list
   const [ownerVersion, setOwnerVersion] = useState(0)
-  const searchIndex: SearchIndex | null = useMemo(() => result ? buildIndex(result.root) : null, [result, ownerVersion])
+  const baseIndex: SearchIndex | null = useMemo(() => result ? buildIndex(result.root) : null, [result])
+  // IndexEntry holds a live FileNode reference: owner backfill only needs a new index
+  // object identity to recompute downstream results, not a full O(n) tree rebuild.
+  const searchIndex: SearchIndex | null = useMemo(() => baseIndex ? { ...baseIndex } : null, [baseIndex, ownerVersion])
   // Resolve file owners lazily (batch IPC + SID cache) only when an `owner:` query is active.
   const ownersRequested = useRef<Set<string>>(new Set())
   const ownerResultRef = useRef<ScanResult | null>(null)

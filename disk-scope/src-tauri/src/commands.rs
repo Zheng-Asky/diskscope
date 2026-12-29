@@ -60,7 +60,8 @@ pub(crate) fn is_readable_source(path: &str) -> bool {
         let norm = crate::settings::normalize_unc_root(r)
             .or_else(|_| crate::settings::normalize_cloud_root(r));
         if let Ok(norm) = norm {
-            if lower.starts_with(&format!("{}\\", norm.to_ascii_lowercase())) {
+            let root = norm.to_ascii_lowercase();
+            if lower == root || lower.starts_with(&format!("{}\\", root)) {
                 return true;
             }
         }
@@ -71,7 +72,7 @@ pub(crate) fn is_readable_source(path: &str) -> bool {
 /// Batch owner resolution for `owner:` queries (SID -> account cached process-wide).
 #[tauri::command]
 pub fn resolve_owners(paths: Vec<String>) -> std::collections::HashMap<String, String> {
-    crate::owners::resolve_owners(paths)
+    crate::owners::resolve_owners(paths.into_iter().take(10_000).collect())
 }
 
 fn now_ms() -> u64 {
@@ -172,9 +173,20 @@ pub(crate) fn validate_drive_with(drive: &str, settings: &crate::settings::AppSe
     Err("Invalid drive or unregistered network/cloud source".into())
 }
 
+/// Elevation is only meaningful for local NTFS volumes; UNC/cloud sources stay read-only
+/// and never request UAC. Pure form for side-effect-free testing.
+pub(crate) fn validate_elevated_drive(drive: &str, settings: &crate::settings::AppSettings)
+    -> Result<String, String> {
+    let d = validate_drive_with(drive, settings)?;
+    if d.len() != 2 || !d.as_bytes()[0].is_ascii_alphabetic() || d.as_bytes()[1] != b':' {
+        return Err("Elevated restart is only available for local drives".into());
+    }
+    Ok(d)
+}
+
 #[tauri::command]
 pub fn restart_as_admin(drive: String) -> Result<(), String> {
-    let drive = validate_drive(&drive)?;
+    let drive = validate_elevated_drive(&drive, &crate::settings::load())?;
     #[cfg(windows)]
     {
         use windows::core::PCWSTR;
@@ -329,9 +341,56 @@ fn read_snapshot_file(path: &std::path::Path) -> Result<Snapshot, String> {
     serde_json::from_str(&s).map_err(|e| format!("Failed to parse snapshot: {}", e))
 }
 
-#[tauri::command]
-pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
-    let dir = snapshot_dir()?;
+/// Minimal snapshot shape for the sidebar/trend list: deserialize only metadata,
+/// skipping the full file tree, which can hold hundreds of thousands of nodes.
+#[derive(serde::Deserialize)]
+struct SnapshotSummary {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    created_at: u64,
+    #[serde(default)]
+    drive: Option<String>,
+    result: SnapshotMetaOnly,
+}
+
+#[derive(serde::Deserialize)]
+struct SnapshotMetaOnly {
+    meta: ScanMeta,
+}
+
+fn empty_scan_result(meta: ScanMeta) -> ScanResult {
+    ScanResult {
+        meta,
+        root: FileNode {
+            id: String::new(), name: String::new(), path: String::new(),
+            node_type: "dir".into(), size: 0, total: 0, file_count: 0,
+            mtime: 0, atime: 0, category: FileCategory::Other,
+            children: Some(Vec::new()),
+        },
+        type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
+    }
+}
+
+fn read_snapshot_summary(path: &std::path::Path) -> Result<Snapshot, String> {
+    let is_gz = path.file_name().and_then(|n| n.to_str())
+        .map(|n| n.ends_with(".gz")).unwrap_or(false);
+    let file = fs::File::open(path).map_err(|e| format!("Snapshot not found: {}", e))?;
+    let summary: SnapshotSummary = if is_gz {
+        let mut dec = flate2::read::GzDecoder::new(file);
+        serde_json::from_reader(&mut dec).map_err(|e| format!("Failed to parse snapshot: {}", e))?
+    } else {
+        serde_json::from_reader(file).map_err(|e| format!("Failed to parse snapshot: {}", e))?
+    };
+    Ok(Snapshot {
+        id: summary.id, name: summary.name, created_at: summary.created_at,
+        drive: summary.drive, result: empty_scan_result(summary.result.meta),
+    })
+}
+
+pub(crate) fn list_snapshots_from(dir: &std::path::Path) -> Result<Vec<Snapshot>, String> {
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {
         for e in entries.flatten() {
@@ -339,12 +398,17 @@ pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
             let is_snap = p.file_name().and_then(|n| n.to_str())
                 .map(|n| n.ends_with(".json.gz") || n.ends_with(".json")).unwrap_or(false);
             if is_snap {
-                if let Ok(snap) = read_snapshot_file(&p) { out.push(snap) }
+                if let Ok(snap) = read_snapshot_summary(&p) { out.push(snap) }
             }
         }
     }
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(out)
+}
+
+#[tauri::command]
+pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
+    list_snapshots_from(&snapshot_dir()?)
 }
 
 /// Remove oldest snapshots beyond the configured retention (0 = unlimited).
@@ -372,6 +436,8 @@ pub(crate) fn prune_snapshots(retention: usize) {
 
 #[tauri::command]
 pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(200).collect::<String>().trim().to_string();
+    if name.is_empty() { return Err("Snapshot name cannot be empty".into()) }
     let id = format!("{}-{}", now_ms(), rand_suffix());
     let snap = Snapshot {
         id: id.clone(), name, created_at: now_ms(),
@@ -488,6 +554,15 @@ pub fn compare_snapshots(a: String, b: String) -> Result<Vec<DiffEntry>, String>
 /// Real cleanup: move to the Recycle Bin and return per-item results
 #[tauri::command]
 pub fn cleanup_files(paths: Vec<String>) -> CleanupResult {
+    if paths.len() > 10_000 {
+        return CleanupResult {
+            ok: false, succeeded: 0, failed: 1, freed_bytes: 0,
+            items: vec![CleanupItemResult {
+                path: String::new(), ok: false, message: "Too many cleanup paths (limit 10000)".into(),
+            }],
+            to_recycle_bin: false,
+        };
+    }
     crate::cleanup::cleanup(paths)
 }
 
@@ -594,7 +669,7 @@ pub fn check_risk(path: String) -> String {
 #[tauri::command]
 pub fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
     let mut cache = crate::cleanup::RiskCache::new();
-    paths.iter().map(|p| match crate::cleanup::is_safe_to_delete_cached(p, &mut cache) {
+    paths.iter().take(10_000).map(|p| match crate::cleanup::is_safe_to_delete_cached(p, &mut cache) {
         Ok(_) => "safe".to_string(),
         Err(_) => "protected".to_string(),
     }).collect()
@@ -604,7 +679,7 @@ pub fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
 #[tauri::command]
 pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
     // Only hash files under drives that were actually scanned and pass the safety boundary.
-    let filtered: Vec<DuplicateGroup> = candidates.into_iter().filter_map(|mut g| {
+    let filtered: Vec<DuplicateGroup> = candidates.into_iter().take(5_000).filter_map(|mut g| {
         g.files.retain(|p| is_authorized_file(p));
         if g.files.len() >= 2 { Some(g) } else { None }
     }).collect();

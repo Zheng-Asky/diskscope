@@ -372,6 +372,15 @@ mod tests {
         std::fs::write(dir.join("s2.json"), serde_json::to_string(&snap).unwrap()).unwrap();
         assert_eq!(crate::commands::load_snapshot_from(&dir, "s1").unwrap().name, "n");
         assert_eq!(crate::commands::load_snapshot_from(&dir, "s2").unwrap().name, "n");
+        let listed = crate::commands::list_snapshots_from(&dir).unwrap();
+        assert_eq!(listed.len(), 2);
+        for item in &listed {
+            assert_eq!(item.result.meta.total_bytes, 100);
+            assert_eq!(item.result.meta.file_count, 1);
+            assert!(item.result.root.children.as_ref().unwrap().is_empty(),
+                "list_snapshots must return metadata only, not full trees");
+        }
+        assert_eq!(crate::commands::load_snapshot_from(&dir, "s1").unwrap().result.root.children.as_ref().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -438,6 +447,10 @@ mod tests {
         assert_eq!(cloud.name, r"C:\Users\Alice\OneDrive");
         assert_eq!(cloud.label, "OneDrive");
         assert_eq!(crate::commands::validate_drive_with(&cloud.name, &settings).unwrap(), cloud.name);
+        // Elevated restart accepts local drive letters only, never UNC or cloud sources.
+        assert_eq!(crate::commands::validate_elevated_drive("c:", &settings).unwrap(), "C:");
+        assert!(crate::commands::validate_elevated_drive(r"\\nas\media", &settings).is_err());
+        assert!(crate::commands::validate_elevated_drive(r"C:\Users\Alice\OneDrive", &settings).is_err());
     }
 
     /// Opt-in real-machine check: scan the local OneDrive folder with the Rust engine (read-only).

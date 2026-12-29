@@ -6,7 +6,7 @@ pub mod walker;
 
 use crate::models::*;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,8 @@ pub struct ScanProgress {
 pub struct ScanControl {
     pub cancel: AtomicBool,
     pub paused: AtomicBool,
+    pause_started_ms: AtomicU64,
+    paused_total_ms: AtomicU64,
     pause_lock: Mutex<()>,
     pause_cvar: Condvar,
     started: std::time::Instant,
@@ -37,30 +39,63 @@ impl ScanControl {
         Self {
             cancel: AtomicBool::new(false),
             paused: AtomicBool::new(false),
+            pause_started_ms: AtomicU64::new(0),
+            paused_total_ms: AtomicU64::new(0),
             pause_lock: Mutex::new(()),
             pause_cvar: Condvar::new(),
             started: std::time::Instant::now(),
             last_emit_ms: std::sync::atomic::AtomicU64::new(0),
         }
     }
+    fn raw_elapsed_ms(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
+    /// Close out the current pause interval; caller must hold `pause_lock`.
+    fn finish_pause(&self) {
+        if self.paused.swap(false, Ordering::Relaxed) {
+            let start = self.pause_started_ms.load(Ordering::Relaxed);
+            let delta = self.raw_elapsed_ms().saturating_sub(start);
+            self.paused_total_ms.fetch_add(delta, Ordering::Relaxed);
+        }
+    }
     pub fn canceled(&self) -> bool { self.cancel.load(Ordering::Relaxed) }
     pub fn request_cancel(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        {
+            let _guard = self.pause_lock.lock().unwrap_or_else(|e| e.into_inner());
+            self.finish_pause();
+            self.cancel.store(true, Ordering::Relaxed);
+        }
         self.pause_cvar.notify_all();
     }
     pub fn is_paused(&self) -> bool { self.paused.load(Ordering::Relaxed) }
     pub fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
+        {
+            let _guard = self.pause_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if paused {
+                if !self.paused.swap(true, Ordering::Relaxed) {
+                    self.pause_started_ms.store(self.raw_elapsed_ms(), Ordering::Relaxed);
+                }
+            } else {
+                self.finish_pause();
+            }
+        }
         self.pause_cvar.notify_all();
     }
     /// Park the scan thread while paused; return immediately if cancellation is requested.
     pub fn wait_if_paused(&self) {
-        while self.is_paused() && !self.canceled() {
+        loop {
             let guard = self.pause_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if !self.is_paused() || self.canceled() { return }
             let _ = self.pause_cvar.wait_timeout(guard, Duration::from_millis(100));
         }
     }
-    pub fn elapsed_ms(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
+    /// Active scan time in milliseconds, excluding any time spent paused.
+    pub fn elapsed_ms(&self) -> u64 {
+        let total = self.paused_total_ms.load(Ordering::Relaxed);
+        if self.is_paused() {
+            self.pause_started_ms.load(Ordering::Relaxed).saturating_sub(total)
+        } else {
+            self.raw_elapsed_ms().saturating_sub(total)
+        }
+    }
     /// Throttle progress events to once every 150 ms.
     pub fn emit(&self, drive: &str, phase: &str, files: u64, bytes: u64,
                 sink: Option<&(dyn Fn(ScanProgress) + Send + Sync)>) {
@@ -330,5 +365,19 @@ mod tests {
         control.request_cancel();
         assert!(control.canceled());
         control.wait_if_paused();
+    }
+
+    #[test]
+    fn test_pause_duration_excluded_from_elapsed() {
+        let control = ScanControl::new();
+        std::thread::sleep(Duration::from_millis(30));
+        control.set_paused(true);
+        let frozen = control.elapsed_ms();
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(control.elapsed_ms() - frozen < 10, "elapsed must not advance while paused");
+        control.set_paused(false);
+        assert!(control.elapsed_ms() - frozen < 20, "paused duration must be excluded");
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(control.elapsed_ms() >= frozen + 25, "elapsed must resume advancing");
     }
 }

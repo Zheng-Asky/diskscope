@@ -142,7 +142,8 @@ export function generateEfuReport(result: ScanResult): string {
   const walk = (n: FileNode) => {
     if (n.type === 'file') {
       const escaped = n.path.replace(/"/g, '""')
-      lines.push(`"${escaped}",${n.size},${toFiletime(n.mtime)},0,${toFiletime(n.atime || n.mtime)},64`)
+      // Attributes is optional in EFU; leave it empty rather than claiming a fixed archive flag.
+      lines.push(`"${escaped}",${n.size},${toFiletime(n.mtime)},0,${toFiletime(n.atime || n.mtime)},`)
     }
     if (n.children) n.children.forEach(walk)
   }
