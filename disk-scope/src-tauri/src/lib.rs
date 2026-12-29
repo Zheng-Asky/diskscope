@@ -488,13 +488,26 @@ mod tests {
         }
     }
 
+    /// Opt-in real-machine check: bounded drive enumeration must not stall on network drives.
+    #[test]
+    #[ignore = "queries local and network drive capacities on this machine"]
+    fn test_real_drive_enumeration_bounded() {
+        let start = std::time::Instant::now();
+        let drives = crate::engine::list_drives_with(&crate::settings::AppSettings::default());
+        let elapsed = start.elapsed();
+        eprintln!("enumerated {} drives in {}ms: {:?}", drives.len(), elapsed.as_millis(),
+            drives.iter().map(|d| (d.name.as_str(), d.total, d.kind.as_str())).collect::<Vec<_>>());
+        assert!(elapsed < std::time::Duration::from_secs(2), "drive enumeration must not block the UI");
+        assert!(drives.iter().any(|d| d.name == "C:"), "system drive must be listed");
+    }
+
     /// Opt-in real-machine check: resolve the owner of a local Windows file.
     #[test]
     #[ignore = "reads local file owner metadata (read-only)"]
     fn test_real_owner_resolution() {
         crate::commands::authorize_drive("C:");
         let p = r"C:\Windows\notepad.exe";
-        let owners = crate::commands::resolve_owners(vec![p.into()]);
+        let owners = crate::commands::resolve_owners_blocking(vec![p.into()]);
         eprintln!("{} => {:?}", p, owners);
         assert!(owners.contains_key(p), "owner should resolve for an existing system file");
         assert!(!owners[p].is_empty());

@@ -15,6 +15,7 @@ const zhTW: Messages = {
   'nav.help': '說明',
   'nav.language': '語言',
   'nav.noDrive': '未偵測到磁碟',
+  'nav.detectingDrives': '正在偵測磁碟…',
   'nav.searchPlaceholder': 'Everything 語法搜尋，Enter 開啟進階檢索  /',
 
   'side.dataSource': '資料來源',

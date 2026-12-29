@@ -15,6 +15,7 @@ const ko: Messages = {
   'nav.help': '도움말',
   'nav.language': '언어',
   'nav.noDrive': '드라이브를 찾을 수 없습니다',
+  'nav.detectingDrives': '드라이브 검색 중…',
   'nav.searchPlaceholder': 'Everything 구문 검색, Enter로 고급 검색  /',
 
   'side.dataSource': '데이터 원본',

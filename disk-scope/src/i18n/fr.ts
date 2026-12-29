@@ -15,6 +15,7 @@ const fr: Messages = {
   'nav.help': 'Aide',
   'nav.language': 'Langue',
   'nav.noDrive': 'Aucun lecteur détecté',
+  'nav.detectingDrives': 'Détection des lecteurs…',
   'nav.searchPlaceholder': 'Syntaxe Everything, Entrée pour la recherche avancée  /',
 
   'side.dataSource': 'Source de données',

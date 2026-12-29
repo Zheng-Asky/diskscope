@@ -15,6 +15,7 @@ const en: Messages = {
   'nav.help': 'Help',
   'nav.language': 'Language',
   'nav.noDrive': 'No drives detected',
+  'nav.detectingDrives': 'Detecting drives…',
   'nav.searchPlaceholder': 'Everything syntax search, Enter for advanced search  /',
 
   'side.dataSource': 'Data Source',

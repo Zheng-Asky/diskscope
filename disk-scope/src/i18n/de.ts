@@ -15,6 +15,7 @@ const de: Messages = {
   'nav.help': 'Hilfe',
   'nav.language': 'Sprache',
   'nav.noDrive': 'Keine Laufwerke erkannt',
+  'nav.detectingDrives': 'Laufwerke werden erkannt…',
   'nav.searchPlaceholder': 'Everything-Syntax, Enter für erweiterte Suche  /',
 
   'side.dataSource': 'Datenquelle',

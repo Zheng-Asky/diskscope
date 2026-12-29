@@ -14,6 +14,7 @@ export const zhCN = {
   'nav.help': '帮助',
   'nav.language': '语言',
   'nav.noDrive': '未检测到磁盘',
+  'nav.detectingDrives': '正在检测磁盘…',
   'nav.searchPlaceholder': 'Everything 语法搜索，回车打开高级检索  /',
 
   'side.dataSource': '数据源',

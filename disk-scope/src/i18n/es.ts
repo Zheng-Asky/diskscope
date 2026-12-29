@@ -15,6 +15,7 @@ const es: Messages = {
   'nav.help': 'Ayuda',
   'nav.language': 'Idioma',
   'nav.noDrive': 'No se detectaron unidades',
+  'nav.detectingDrives': 'Detectando unidades…',
   'nav.searchPlaceholder': 'Sintaxis Everything, Enter para búsqueda avanzada  /',
 
   'side.dataSource': 'Origen de datos',

@@ -15,6 +15,7 @@ const ru: Messages = {
   'nav.help': 'Справка',
   'nav.language': 'Язык',
   'nav.noDrive': 'Диски не обнаружены',
+  'nav.detectingDrives': 'Обнаружение дисков…',
   'nav.searchPlaceholder': 'Синтаксис Everything, Enter — расширенный поиск  /',
 
   'side.dataSource': 'Источник данных',

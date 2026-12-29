@@ -15,6 +15,7 @@ const ptBR: Messages = {
   'nav.help': 'Ajuda',
   'nav.language': 'Idioma',
   'nav.noDrive': 'Nenhum disco detectado',
+  'nav.detectingDrives': 'Detectando unidades…',
   'nav.searchPlaceholder': 'Sintaxe Everything, Enter para pesquisa avançada  /',
 
   'side.dataSource': 'Fonte de dados',

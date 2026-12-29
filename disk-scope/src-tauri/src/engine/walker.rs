@@ -80,7 +80,7 @@ fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u
         if is_excluded(&lower) { continue }
         let full = entry.path();
         ctx.nodes += 1;
-        if ctx.nodes % 1000 == 0 { ctx.emit() }
+        if ctx.nodes % 400 == 0 { ctx.emit() }
         let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
         if ft.is_dir() {
             let (t, f, m, a) = walk_bounded(&full, depth + 1, ctx, max_files);
@@ -142,7 +142,7 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
         if is_excluded(&lower) { continue }
         let full = entry.path();
         ctx.nodes += 1;
-        if ctx.nodes % 1000 == 0 { ctx.emit() }
+        if ctx.nodes % 400 == 0 { ctx.emit() }
 
         let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
         if ft.is_dir() {

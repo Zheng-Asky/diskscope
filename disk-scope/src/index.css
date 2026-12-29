@@ -210,6 +210,10 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .welcome p { font-size: 13px; }
 .scanning-overlay { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 10px; background: var(--accent-dim); color: var(--accent-text); padding: 5px 10px; border-radius: 5px; font-size: 11px; }
 .scan-progress-text { font-variant-numeric: tabular-nums; }
+.scan-progress-track { width: 72px; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
+.scan-progress-track i { display: block; width: 40%; height: 100%; background: var(--accent); border-radius: 2px; animation: scan-sweep 1.2s ease-in-out infinite; }
+.scan-progress-track i.paused { animation-play-state: paused; opacity: .5; }
+@keyframes scan-sweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
 .scanning-overlay .btn-sm { flex: none; }
 
 /* Diff panel */

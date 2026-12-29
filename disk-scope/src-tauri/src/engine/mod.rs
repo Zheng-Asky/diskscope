@@ -292,63 +292,102 @@ pub fn list_drives() -> Vec<DriveInfo> {
     list_drives_with(&crate::settings::load())
 }
 
+/// Convert the `GetLogicalDrives` bitmask into drive letters without touching any volume.
+pub(crate) fn logical_drive_letters_from_mask(mask: u32) -> Vec<char> {
+    (0..26).filter(|i| (mask & (1u32 << i)) != 0).map(|i| (b'A' + i as u8) as char).collect()
+}
+
+/// Probe one root for capacity and drive type. Runs on a dedicated thread with a bounded
+/// wait so an offline SMB / virtual drive cannot stall enumeration or freeze the UI.
+/// Returns (total_bytes, free_bytes, GetDriveTypeW result).
+fn probe_root(root: &str) -> Option<(u64, u64, u32)> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW};
+        let w: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+        let dtype = unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) };
+        let mut free_bytes = 0u64;
+        let mut total_bytes = 0u64;
+        let mut total_free = 0u64;
+        let _ = unsafe {
+            GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free_bytes), Some(&mut total_bytes), Some(&mut total_free))
+        };
+        Some((total_bytes, free_bytes, dtype))
+    }
+    #[cfg(not(windows))]
+    {
+        if std::path::Path::new(root).exists() { Some((0, 0, 0)) } else { None }
+    }
+}
+
 /// Enumerate local drives plus registered UNC/cloud sources using explicit settings.
+/// Disk I/O is parallelized behind a short deadline: letters are always listed, even when
+/// a slow network drive does not answer in time (capacity then displays as `—`).
 pub(crate) fn list_drives_with(settings: &crate::settings::AppSettings) -> Vec<DriveInfo> {
-    let mut out = Vec::new();
-    for c in b'A'..=b'Z' {
-        let letter = c as char;
-        let root = format!("{}:\\", letter);
-        let path = std::path::Path::new(&root);
-        if !path.exists() { continue }
-        let (total, free) = get_disk_space(&root).unwrap_or((0, 0));
-        if total == 0 { continue }
-        out.push(DriveInfo {
-            name: format!("{}:", letter),
-            label: format!("Drive {}", letter),
-            total, free,
-            kind: "local".into(),
-        });
+    let mut roots: Vec<(String, String, String, String)> = Vec::new(); // (name, probe path, label, default kind)
+    #[cfg(windows)]
+    let mask = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
+    #[cfg(not(windows))]
+    let mask = {
+        let mut m = 0u32;
+        for c in b'A'..=b'Z' {
+            if std::path::Path::new(&format!("{}:\\", c as char)).exists() {
+                m |= 1u32 << (c - b'A');
+            }
+        }
+        m
+    };
+    for c in logical_drive_letters_from_mask(mask) {
+        let name = format!("{}:", c);
+        roots.push((name.clone(), format!("{}:\\", c), format!("Drive {}", c), "local".into()));
     }
     for root in &settings.unc_roots {
         if let Ok(norm) = crate::settings::normalize_unc_root(root) {
-            let (total, free) = get_disk_space(&norm).unwrap_or((0, 0));
-            out.push(DriveInfo {
-                name: norm, label: "Network Share".into(), total, free, kind: "unc".into(),
-            });
+            roots.push((norm.clone(), norm, "Network Share".into(), "unc".into()));
         }
     }
     for root in &settings.cloud_roots {
         if let Ok(norm) = crate::settings::normalize_cloud_root(root) {
-            let (total, free) = get_disk_space(&norm).unwrap_or((0, 0));
-            out.push(DriveInfo {
-                name: norm.clone(), label: crate::settings::cloud_provider(&norm).into(),
-                total, free, kind: "cloud".into(),
-            });
+            roots.push((norm.clone(), norm.clone(), crate::settings::cloud_provider(&norm).into(), "cloud".into()));
         }
+    }
+
+    let mut probes = Vec::with_capacity(roots.len());
+    for item in roots {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = item.1.clone();
+        std::thread::spawn(move || { let _ = tx.send(probe_root(&path)); });
+        probes.push((item, rx));
+    }
+    let deadline = std::time::Instant::now() + Duration::from_millis(700);
+    let mut out = Vec::with_capacity(probes.len());
+    for ((name, _, label, default_kind), rx) in probes {
+        let wait = deadline.saturating_duration_since(std::time::Instant::now());
+        let info = rx.recv_timeout(wait).ok().flatten();
+        let (total, free) = info.map(|(t, f, _)| (t, f)).unwrap_or((0, 0));
+        // DRIVE_REMOTE = 4: mapped network drives are read-only like registered UNC shares
+        // and never trigger UAC elevation.
+        let kind = if default_kind == "local" && info.map(|(_, _, dt)| dt) == Some(4) {
+            "unc"
+        } else {
+            default_kind.as_str()
+        };
+        out.push(DriveInfo { name, label, total, free, kind: kind.into() });
     }
     out
 }
 
-#[cfg(windows)]
-fn get_disk_space(path: &str) -> Option<(u64, u64)> {
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    use windows::core::PCWSTR;
-    let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut free_bytes = 0u64;
-    let mut total_bytes = 0u64;
-    let mut total_free = 0u64;
-    unsafe {
-        GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free_bytes), Some(&mut total_bytes), Some(&mut total_free))
-    }.ok()?;
-    Some((total_bytes, free_bytes))
-}
-
-#[cfg(not(windows))]
-fn get_disk_space(_path: &str) -> Option<(u64, u64)> { None }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_logical_drive_mask_decoding() {
+        assert_eq!(logical_drive_letters_from_mask(0), Vec::<char>::new());
+        // Bits 0 (A:), 2 (C:), 25 (Z:)
+        assert_eq!(logical_drive_letters_from_mask(1 | 4 | (1 << 25)), vec!['A', 'C', 'Z']);
+    }
 
     #[test]
     fn test_pause_resume_and_cancel_wakeup() {

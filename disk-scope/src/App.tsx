@@ -42,6 +42,7 @@ function findPathChain(root: FileNode, targetPath: string): FileNode[] | null {
 export default function App() {
   const { t, locale, setLocale } = useI18n()
   const [drives, setDrives] = useState<DriveInfo[]>([])
+  const [drivesLoading, setDrivesLoading] = useState(true)
   const [drive, setDrive] = useState('')
   const [health, setHealth] = useState<DiskHealth | null>(null)
   const driveRef = useRef('')
@@ -167,6 +168,7 @@ export default function App() {
       setDrives(data.drives)
       setDrive((prev) => prev || (data.drives.find((d) => d.name === 'C:') || data.drives[0])?.name || '')
     } catch (e) { setError((e as Error).message) }
+    finally { setDrivesLoading(false) }
   }, [])
 
   const loadSnapshots = useCallback(async () => {
@@ -574,8 +576,8 @@ export default function App() {
           <span className="brand-name">DiskScope</span>
           <span className="brand-tag">v0.0.1</span>
         </div>
-        <select className="drive-select" value={drive} onChange={(e) => switchDrive(e.target.value)} disabled={scanning}>
-          {drives.length === 0 && <option value="">{t('nav.noDrive')}</option>}
+        <select className="drive-select" value={drive} onChange={(e) => switchDrive(e.target.value)} disabled={scanning || drivesLoading}>
+          {drives.length === 0 && <option value="">{drivesLoading ? t('nav.detectingDrives') : t('nav.noDrive')}</option>}
           {drives.map((d) => <option key={d.name} value={d.name}>
             {d.kind === 'unc' ? `[${t('side.kindNet')}] ` : d.kind === 'cloud' ? `[${t('side.kindCloud')}] ` : ''}
             {d.name}{d.total > 0 ? ` · ${formatBytes(d.total - d.free)} / ${formatBytes(d.total)}` : ''}
@@ -589,7 +591,7 @@ export default function App() {
         </div>
         <div className="top-actions">
           <button className={`btn ${showSearch ? 'primary' : ''}`} onClick={() => setShowSearch((v) => !v)}>{t('nav.search')}</button>
-          <button className="btn primary" onClick={() => doScan()} disabled={scanning}>{scanning ? t('nav.scanning') : t('nav.scan')}</button>
+          <button className="btn primary" onClick={() => doScan()} disabled={scanning || drivesLoading || !drive}>{scanning ? t('nav.scanning') : t('nav.scan')}</button>
           <button className="btn" onClick={saveSnapshot}>{t('nav.saveSnapshot')}</button>
           <button className="btn" onClick={() => setShowReport(true)} disabled={!result}>{t('nav.report')}</button>
           <button className="btn" onClick={() => setShowTrend(true)}>{t('nav.trend')}</button>
@@ -612,6 +614,7 @@ export default function App() {
         <aside className="sidebar">
           <div className="side-group">
             <div className="side-title">{t('side.dataSource')}</div>
+            {drivesLoading && <div className="side-empty">{t('nav.detectingDrives')}</div>}
             {drives.map((d) => (
               <button key={d.name} className={`side-item ${drive === d.name ? 'active' : ''}`}
                 onClick={() => switchDrive(d.name)} disabled={scanning}
@@ -762,8 +765,8 @@ export default function App() {
                 <div className="welcome-icon">◫</div>
                 <h2>{t('view.welcomeTitle')}</h2>
                 <p>{t('view.welcomeDesc')}</p>
-                <button className="btn primary large" onClick={() => doScan()} disabled={scanning || !drive}>
-                  {scanning ? t('nav.scanning') : t('view.scanDrive', { drive: drive || '' })}
+                <button className="btn primary large" onClick={() => doScan()} disabled={scanning || drivesLoading || !drive}>
+                  {scanning ? t('nav.scanning') : drivesLoading ? t('nav.detectingDrives') : t('view.scanDrive', { drive: drive || '' })}
                 </button>
               </div>
             ) : view === 'treemap' ? (
@@ -784,6 +787,7 @@ export default function App() {
             {scanning && (
               <div className="scanning-overlay">
                 <span>{scanPaused ? t('status.scanPaused') : t('view.scanning')}</span>
+                <div className="scan-progress-track"><i className={scanPaused ? 'paused' : ''} /></div>
                 {scanProgress && (
                   <span className="scan-progress-text">
                     {t('status.scanProgress', {

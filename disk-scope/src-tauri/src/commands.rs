@@ -71,7 +71,12 @@ pub(crate) fn is_readable_source(path: &str) -> bool {
 
 /// Batch owner resolution for `owner:` queries (SID -> account cached process-wide).
 #[tauri::command]
-pub fn resolve_owners(paths: Vec<String>) -> std::collections::HashMap<String, String> {
+pub async fn resolve_owners(paths: Vec<String>) -> std::collections::HashMap<String, String> {
+    tauri::async_runtime::spawn_blocking(move || resolve_owners_blocking(paths))
+        .await.unwrap_or_default()
+}
+
+pub(crate) fn resolve_owners_blocking(paths: Vec<String>) -> std::collections::HashMap<String, String> {
     crate::owners::resolve_owners(paths.into_iter().take(10_000).collect())
 }
 
@@ -115,8 +120,14 @@ pub fn health() -> serde_json::Value {
 
 /// Read-only disk identity and SMART failure prediction for local drives.
 #[tauri::command]
-pub fn disk_health(drive: String) -> DiskHealth {
-    crate::disk_health::query_drive_health(&drive)
+pub async fn disk_health(drive: String) -> DiskHealth {
+    let probe = drive.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::disk_health::query_drive_health(&probe))
+        .await.unwrap_or_else(|_| DiskHealth {
+            drive, vendor: String::new(), model: String::new(), firmware: String::new(),
+            bus: String::new(), removable: false, smart_supported: false, smart_failing: false,
+            temperature_c: None, status: "unsupported".into(),
+        })
 }
 
 /// Check whether the current process runs as administrator (used by UI to indicate whether MFT fast scan is available)
@@ -225,8 +236,8 @@ pub fn restart_as_admin(drive: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn list_drives() -> Vec<DriveInfo> {
-    engine::list_drives()
+pub async fn list_drives() -> Vec<DriveInfo> {
+    tauri::async_runtime::spawn_blocking(|| engine::list_drives()).await.unwrap_or_default()
 }
 
 static ACTIVE_SCAN: OnceLock<Mutex<Option<std::sync::Arc<engine::ScanControl>>>> = OnceLock::new();
@@ -300,8 +311,13 @@ pub fn scan_drive_async(
 }
 
 #[tauri::command]
-pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> Result<ScanResult, String> {
-    let drive = validate_drive(&drive)?;
+pub async fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> Result<ScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || scan_drive_blocking(&drive, max_depth, max_files, max_children))
+        .await.unwrap_or_else(|e| Err(format!("Scan task failed: {}", e)))
+}
+
+fn scan_drive_blocking(drive: &str, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> Result<ScanResult, String> {
+    let drive = validate_drive(drive)?;
     // Bound IPC parameters so a malformed request cannot trigger unbounded work or memory use.
     let res = engine::scan(
         &drive,
@@ -407,8 +423,9 @@ pub(crate) fn list_snapshots_from(dir: &std::path::Path) -> Result<Vec<Snapshot>
 }
 
 #[tauri::command]
-pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
-    list_snapshots_from(&snapshot_dir()?)
+pub async fn list_snapshots() -> Result<Vec<Snapshot>, String> {
+    tauri::async_runtime::spawn_blocking(|| list_snapshots_from(&snapshot_dir()?))
+        .await.unwrap_or_else(|e| Err(format!("Snapshot task failed: {}", e)))
 }
 
 /// Remove oldest snapshots beyond the configured retention (0 = unlimited).
@@ -435,7 +452,12 @@ pub(crate) fn prune_snapshots(retention: usize) {
 }
 
 #[tauri::command]
-pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String> {
+pub async fn save_snapshot(name: String, result: ScanResult) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || save_snapshot_blocking(&name, result))
+        .await.unwrap_or_else(|e| Err(format!("Snapshot task failed: {}", e)))
+}
+
+fn save_snapshot_blocking(name: &str, result: ScanResult) -> Result<String, String> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(200).collect::<String>().trim().to_string();
     if name.is_empty() { return Err("Snapshot name cannot be empty".into()) }
     let id = format!("{}-{}", now_ms(), rand_suffix());
@@ -457,7 +479,12 @@ pub(crate) fn load_snapshot_from(dir: &std::path::Path, clean: &str) -> Result<S
 }
 
 #[tauri::command]
-pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
+pub async fn load_snapshot(id: String) -> Result<Snapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || load_snapshot_blocking(&id))
+        .await.unwrap_or_else(|e| Err(format!("Snapshot task failed: {}", e)))
+}
+
+fn load_snapshot_blocking(id: &str) -> Result<Snapshot, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
     if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
     load_snapshot_from(&snapshot_dir()?, &clean)
@@ -465,7 +492,12 @@ pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
 
 /// Delete a snapshot (ID whitelist sanitization; only deletes snapshot files in our own directory)
 #[tauri::command]
-pub fn delete_snapshot(id: String) -> Result<bool, String> {
+pub async fn delete_snapshot(id: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || delete_snapshot_blocking(&id))
+        .await.unwrap_or_else(|e| Err(format!("Snapshot task failed: {}", e)))
+}
+
+fn delete_snapshot_blocking(id: &str) -> Result<bool, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
     if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
     let dir = snapshot_dir()?;
@@ -537,23 +569,34 @@ pub(crate) fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Ve
 }
 
 #[tauri::command]
-pub fn compare_snapshot(a: String, current: Option<ScanResult>) -> Result<Vec<DiffEntry>, String> {
-    let snap = load_snapshot(a)?;
-    let target = current.ok_or_else(|| "Missing current scan result".to_string())?;
-    diff_results(&snap.result, &target)
+pub async fn compare_snapshot(a: String, current: Option<ScanResult>) -> Result<Vec<DiffEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let snap = load_snapshot_blocking(&a)?;
+        diff_results(&snap.result, &current.ok_or_else(|| "Missing current scan result".to_string())?)
+    }).await.unwrap_or_else(|e| Err(format!("Compare task failed: {}", e)))
 }
 
 /// Compare snapshot A vs snapshot B
 #[tauri::command]
-pub fn compare_snapshots(a: String, b: String) -> Result<Vec<DiffEntry>, String> {
-    let sa = load_snapshot(a)?;
-    let sb = load_snapshot(b)?;
-    diff_results(&sa.result, &sb.result)
+pub async fn compare_snapshots(a: String, b: String) -> Result<Vec<DiffEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sa = load_snapshot_blocking(&a)?;
+        let sb = load_snapshot_blocking(&b)?;
+        diff_results(&sa.result, &sb.result)
+    }).await.unwrap_or_else(|e| Err(format!("Compare task failed: {}", e)))
 }
 
 /// Real cleanup: move to the Recycle Bin and return per-item results
 #[tauri::command]
-pub fn cleanup_files(paths: Vec<String>) -> CleanupResult {
+pub async fn cleanup_files(paths: Vec<String>) -> CleanupResult {
+    tauri::async_runtime::spawn_blocking(move || cleanup_files_blocking(paths))
+        .await.unwrap_or_else(|_| CleanupResult {
+            ok: false, succeeded: 0, failed: 1, freed_bytes: 0,
+            items: Vec::new(), to_recycle_bin: false,
+        })
+}
+
+fn cleanup_files_blocking(paths: Vec<String>) -> CleanupResult {
     if paths.len() > 10_000 {
         return CleanupResult {
             ok: false, succeeded: 0, failed: 1, freed_bytes: 0,
@@ -568,8 +611,8 @@ pub fn cleanup_files(paths: Vec<String>) -> CleanupResult {
 
 /// Persistent cleanup / undo audit log (oldest first).
 #[tauri::command]
-pub fn get_cleanup_log() -> Vec<crate::audit::CleanupLogEntry> {
-    crate::audit::read_all()
+pub async fn get_cleanup_log() -> Vec<crate::audit::CleanupLogEntry> {
+    tauri::async_runtime::spawn_blocking(|| crate::audit::read_all()).await.unwrap_or_default()
 }
 
 /// Number of cleanup batches available for session-level undo.
@@ -580,7 +623,12 @@ pub fn can_undo_cleanup() -> usize {
 
 /// Undo the last cleanup batch via Recycle Bin FO_UNDO and record the action in the audit log.
 #[tauri::command]
-pub fn undo_cleanup() -> Result<crate::audit::CleanupLogEntry, String> {
+pub async fn undo_cleanup() -> Result<crate::audit::CleanupLogEntry, String> {
+    tauri::async_runtime::spawn_blocking(|| undo_cleanup_blocking())
+        .await.unwrap_or_else(|e| Err(format!("Undo task failed: {}", e)))
+}
+
+fn undo_cleanup_blocking() -> Result<crate::audit::CleanupLogEntry, String> {
     let paths = crate::audit::pop_undo()
         .ok_or_else(|| "No cleanup batch to undo in this session".to_string())?;
     let outcome = crate::audit::undo_paths(&paths);
@@ -667,23 +715,27 @@ pub fn check_risk(path: String) -> String {
 
 /// Batch risk grading: one IPC round-trip and shared prefix cache for large cleanup lists.
 #[tauri::command]
-pub fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
-    let mut cache = crate::cleanup::RiskCache::new();
-    paths.iter().take(10_000).map(|p| match crate::cleanup::is_safe_to_delete_cached(p, &mut cache) {
-        Ok(_) => "safe".to_string(),
-        Err(_) => "protected".to_string(),
-    }).collect()
+pub async fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cache = crate::cleanup::RiskCache::new();
+        paths.iter().take(10_000).map(|p| match crate::cleanup::is_safe_to_delete_cached(p, &mut cache) {
+            Ok(_) => "safe".to_string(),
+            Err(_) => "protected".to_string(),
+        }).collect()
+    }).await.unwrap_or_default()
 }
 
 /// Exact content-hash dedupe (SHA-256, streaming file reads)
 #[tauri::command]
-pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
-    // Only hash files under drives that were actually scanned and pass the safety boundary.
-    let filtered: Vec<DuplicateGroup> = candidates.into_iter().take(5_000).filter_map(|mut g| {
-        g.files.retain(|p| is_authorized_file(p));
-        if g.files.len() >= 2 { Some(g) } else { None }
-    }).collect();
-    crate::hash::hash_duplicates(filtered)
+pub async fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Only hash files under drives that were actually scanned and pass the safety boundary.
+        let filtered: Vec<DuplicateGroup> = candidates.into_iter().take(5_000).filter_map(|mut g| {
+            g.files.retain(|p| is_authorized_file(p));
+            if g.files.len() >= 2 { Some(g) } else { None }
+        }).collect();
+        crate::hash::hash_duplicates(filtered)
+    }).await.unwrap_or_else(|_| crate::hash::HashResult { groups: Vec::new(), hashed: 0, failed: 0 })
 }
 
 fn rand_suffix() -> String {
@@ -776,7 +828,12 @@ pub fn get_settings() -> crate::settings::AppSettings {
 }
 
 #[tauri::command]
-pub fn save_settings(mut settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
+pub async fn save_settings(settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
+    tauri::async_runtime::spawn_blocking(move || save_settings_blocking(settings))
+        .await.unwrap_or_else(|e| Err(format!("Settings task failed: {}", e)))
+}
+
+fn save_settings_blocking(mut settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
     // Keep only well-formed, deduplicated UNC/cloud roots (case-insensitive).
     let mut seen = std::collections::HashSet::new();
     settings.unc_roots = settings.unc_roots.iter()

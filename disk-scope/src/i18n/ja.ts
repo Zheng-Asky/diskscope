@@ -15,6 +15,7 @@ const ja: Messages = {
   'nav.help': 'ヘルプ',
   'nav.language': '言語',
   'nav.noDrive': 'ドライブが見つかりません',
+  'nav.detectingDrives': 'ドライブを検出中…',
   'nav.searchPlaceholder': 'Everything 構文で検索、Enter で詳細検索  /',
 
   'side.dataSource': 'データソース',
