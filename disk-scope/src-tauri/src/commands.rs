@@ -102,23 +102,33 @@ pub fn get_pending_scan(state: State<'_, PendingScan>) -> Option<String> {
 /// Validate a data source: local drive letter ("C:"), registered UNC share, or cloud folder.
 /// Only local drive letters are accepted for elevated restart (`--scan`).
 pub(crate) fn validate_drive(drive: &str) -> Result<String, String> {
+    validate_drive_with(drive, &crate::settings::load())
+}
+
+/// Pure source validation against explicit settings (testable without touching global state).
+pub(crate) fn validate_drive_with(drive: &str, settings: &crate::settings::AppSettings) -> Result<String, String> {
     let b = drive.trim().as_bytes();
     if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
         return Ok(format!("{}:", (b[0] as char).to_ascii_uppercase()));
     }
-    let lower = drive.trim().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
-    let settings = crate::settings::load();
-    if lower.starts_with(r"\\") {
-        if let Ok(norm) = crate::settings::normalize_unc_root(&lower) {
-            if settings.unc_roots.iter().any(|r| r.eq_ignore_ascii_case(&norm)) {
-                return Ok(norm);
+    let replaced = drive.trim().replace('/', "\\");
+    let trimmed = replaced.trim_end_matches('\\');
+    if trimmed.starts_with(r"\\") {
+        if let Ok(norm) = crate::settings::normalize_unc_root(&trimmed) {
+            // Return the registered spelling so scan results match list_drives exactly.
+            if let Some(reg) = settings.unc_roots.iter().find_map(|r| {
+                crate::settings::normalize_unc_root(r).ok().filter(|x| x.eq_ignore_ascii_case(&norm))
+            }) {
+                return Ok(reg);
             }
         }
         return Err("UNC share is not registered in Settings".into());
     }
-    if let Ok(norm) = crate::settings::normalize_cloud_root(&lower) {
-        if settings.cloud_roots.iter().any(|r| r.eq_ignore_ascii_case(&norm)) {
-            return Ok(norm);
+    if let Ok(norm) = crate::settings::normalize_cloud_root(&trimmed) {
+        if let Some(reg) = settings.cloud_roots.iter().find_map(|r| {
+            crate::settings::normalize_cloud_root(r).ok().filter(|x| x.eq_ignore_ascii_case(&norm))
+        }) {
+            return Ok(reg);
         }
     }
     Err("Invalid drive or unregistered network/cloud source".into())

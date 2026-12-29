@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import policy from '../../shared/policy.json'
-import { api, DEFAULT_SETTINGS, type AppSettings } from '../api'
+import { api, DEFAULT_SETTINGS, parseUncRoots, parseCloudRoots, type AppSettings } from '../api'
 import { useI18n } from '../i18n'
 import { useEscape } from '../useEscape'
 
@@ -44,8 +44,8 @@ export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
     try {
       const exclude = excludeText.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)
       const tempExtensions = tempText.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
-      const uncRoots = [...new Set(uncText.split(/[\r\n,]+/).map((x) => x.trim().replace(/\//g, '\\').replace(/\\+$/, '')).filter((x) => /^\\\\[^\\]+\\[^\\]+$/.test(x)))]
-      const cloudRoots = [...new Set(cloudText.split(/[\r\n,]+/).map((x) => x.trim().replace(/\//g, '\\').replace(/\\+$/, '')).filter((x) => /^[A-Za-z]:\\.+/.test(x) && !x.includes('..')))]
+      const uncRoots = parseUncRoots(uncText)
+      const cloudRoots = parseCloudRoots(cloudText)
       const next: AppSettings = { ...settings, exclude, tempExtensions, uncRoots, cloudRoots }
       await api.saveSettings(next)
       try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* ignore */ }

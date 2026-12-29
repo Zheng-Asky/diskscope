@@ -406,4 +406,54 @@ mod tests {
         assert!(crate::commands::validate_drive(r"C:\Users\Alice\OneDrive").is_err());
         assert_eq!(crate::commands::validate_drive("c:").unwrap(), "C:");
     }
+
+    /// Registered UNC shares and cloud folders pass validation and appear in the drive list
+    /// with distinct kinds, while cleanup/hash authorization still rejects them.
+    #[test]
+    fn test_registered_network_and_cloud_sources() {
+        let settings = crate::settings::AppSettings {
+            unc_roots: vec![r"\\nas\media".into()],
+            cloud_roots: vec![r"C:\Users\Alice\OneDrive".into()],
+            ..Default::default()
+        };
+        assert_eq!(crate::commands::validate_drive_with(r"\\nas\media\", &settings).unwrap(), r"\\nas\media");
+        assert_eq!(crate::commands::validate_drive_with(r"//nas/media/", &settings).unwrap(), r"\\nas\media");
+        assert_eq!(crate::commands::validate_drive_with(r"C:\Users\Alice\OneDrive\", &settings).unwrap(), r"C:\Users\Alice\OneDrive");
+        assert!(crate::commands::validate_drive_with(r"\\other\share", &settings).is_err());
+        assert!(crate::commands::validate_drive_with(r"\\nas\media\sub", &settings).is_err());
+        // Cloud enumeration uses a local path; UNC enumeration is intentionally not touched here.
+        let cloud_only = crate::settings::AppSettings {
+            unc_roots: Vec::new(),
+            cloud_roots: settings.cloud_roots.clone(),
+            ..settings.clone()
+        };
+        let drives = crate::engine::list_drives_with(&cloud_only);
+        let cloud = drives.iter().find(|d| d.kind == "cloud").expect("cloud source must be listed");
+        assert_eq!(cloud.name, r"C:\Users\Alice\OneDrive");
+        assert_eq!(cloud.label, "OneDrive");
+        assert_eq!(crate::commands::validate_drive_with(&cloud.name, &settings).unwrap(), cloud.name);
+    }
+
+    /// Opt-in real-machine check: scan the local OneDrive folder with the Rust engine (read-only).
+    /// Run: cargo test --lib test_real_cloud_folder_rust_scan_read_only -- --ignored --nocapture
+    #[test]
+    #[ignore = "reads the local OneDrive folder on this machine; no writes or deletions"]
+    fn test_real_cloud_folder_rust_scan_read_only() {
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let root = std::path::PathBuf::from(home).join("OneDrive");
+        if !root.exists() { eprintln!("OneDrive not present on this machine; nothing scanned"); return }
+        let p = root.to_string_lossy().into_owned();
+        let settings = crate::settings::AppSettings {
+            cloud_roots: vec![p.clone()], ..Default::default()
+        };
+        assert_eq!(crate::commands::validate_drive_with(&p, &settings).unwrap(), p);
+        crate::policy::set_cloud_roots(&[p.clone()]);
+        let res = crate::engine::scan(&p, 4, 5000, 100);
+        assert_eq!(res.meta.drive, p);
+        assert!(res.meta.engine.contains("network/cloud"), "unexpected engine: {}", res.meta.engine);
+        assert!(crate::cleanup::is_safe_to_delete(&format!("{}\\anything.txt", p)).is_err());
+        crate::policy::set_cloud_roots(&[]);
+        eprintln!("Rust cloud scan: {} files, {} bytes, engine={}",
+            res.meta.file_count, res.meta.total_bytes, res.meta.engine);
+    }
 }

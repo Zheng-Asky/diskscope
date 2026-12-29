@@ -115,6 +115,13 @@ try {
   assert.equal(hash.body.groups.length, 1)
   assert.equal(hash.body.groups[0].files.length, 2)
   assert.equal(hash.body.failed, 1)
+  const uncHash = await api('/api/hash-duplicates', {
+    method: 'POST',
+    body: JSON.stringify({ candidates: [{ hash: 'unc', size: 17, files: ['\\\\127.0.0.1\\C$\\Windows\\win.ini'] }] }),
+  })
+  assert.equal(uncHash.status, 200)
+  assert.equal(uncHash.body.groups.length, 0, 'UNC paths must never be authorized for hash reads')
+  assert.equal(uncHash.body.failed, 1)
 
   // Demo cleanup endpoint never deletes real files.
   const demo = await api('/api/cleanup', { method: 'POST', body: JSON.stringify({ paths: [path.join(scanDir, 'dup.bin')], bytes: 17 }) })

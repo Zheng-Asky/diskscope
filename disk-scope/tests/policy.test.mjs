@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(os.tmpdir(), `diskscope-policy-${process.pid}.mjs`)
 await build({
   stdin: {
-    contents: `export { api } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles } from './src/governance.ts'`,
+    contents: `export { api, parseUncRoots, parseCloudRoots } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles } from './src/governance.ts'`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -106,6 +106,16 @@ try {
 } finally {
   rmSync(tmpDir, { recursive: true, force: true })
 }
+
+// Phase 3: data-source text parsing must accept only valid UNC shares and local cloud folders.
+assert.deepEqual(
+  M.parseUncRoots('//nas/media/\n\\\\server\\share\n\\\\server\\share\\sub\n\\\\bad?host\\share\nC:\\data'),
+  ['\\\\nas\\media', '\\\\server\\share'],
+)
+assert.deepEqual(
+  M.parseCloudRoots('C:\\Users\\zheng\\OneDrive\nD:/Dropbox/\nC:\\\nC:\\Users\\..\\OneDrive\n\\\\nas\\media\\OneDrive'),
+  ['C:\\Users\\zheng\\OneDrive', 'D:\\Dropbox'],
+)
 
 // Phase 3: browser-mode risk check must also protect registered cloud folders and UNC paths.
 globalThis.localStorage = {

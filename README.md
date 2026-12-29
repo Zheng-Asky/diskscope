@@ -68,7 +68,13 @@ npm run tauri:build
 
 # 5. Regression tests (95 search assertions + shared policy / report / HTTP service checks)
 npm test
-# Rust engine unit tests (24 tests + 1 ignored Recycle Bin round-trip)
+# Optional: verify registered cloud folders / UNC shares (read-only discovery + Rust/Node contracts)
+npm run test:sources
+# Optional: live cloud folder scan (read-only, no deletions)
+DISKSCOPE_VERIFY_CLOUD=1 npm run test:sources
+# Optional: live UNC share scan (requires network access)
+DISKSCOPE_VERIFY_UNC=1 DISKSCOPE_UNC_TARGET='\\127.0.0.1\C$' npm run test:sources
+# Rust engine unit tests (25 tests + 1 ignored Recycle Bin round-trip + 1 opt-in cloud scan)
 cd src-tauri && cargo test --lib
 ```
 

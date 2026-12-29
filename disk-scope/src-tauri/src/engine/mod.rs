@@ -218,6 +218,11 @@ pub fn scan_with_progress(
 }
 
 pub fn list_drives() -> Vec<DriveInfo> {
+    list_drives_with(&crate::settings::load())
+}
+
+/// Enumerate local drives plus registered UNC/cloud sources using explicit settings.
+pub(crate) fn list_drives_with(settings: &crate::settings::AppSettings) -> Vec<DriveInfo> {
     let mut out = Vec::new();
     for c in b'A'..=b'Z' {
         let letter = c as char;
@@ -233,7 +238,6 @@ pub fn list_drives() -> Vec<DriveInfo> {
             kind: "local".into(),
         });
     }
-    let settings = crate::settings::load();
     for root in &settings.unc_roots {
         if let Ok(norm) = crate::settings::normalize_unc_root(root) {
             let (total, free) = get_disk_space(&norm).unwrap_or((0, 0));

@@ -24,6 +24,37 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uncRoots: [], cloudRoots: [],
 }
 
+/** Parse user-entered UNC roots: only well-formed `\\server\share` entries survive. */
+export function parseUncRoots(text: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of text.split(/[\r\n,]+/)) {
+    const s = raw.trim().replace(/\//g, '\\').replace(/\\+$/, '')
+    if (!/^\\\\[^\\]+\\[^\\]+$/.test(s)) continue
+    if (/[<>:"|?*]/.test(s)) continue
+    const key = s.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(s)
+  }
+  return out
+}
+
+/** Parse user-entered cloud-sync folders: local absolute subdirectories only. */
+export function parseCloudRoots(text: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of text.split(/[\r\n,]+/)) {
+    const s = raw.trim().replace(/\//g, '\\').replace(/\\+$/, '')
+    if (!/^[A-Za-z]:\\.+/.test(s) || s.includes('..') || /[<>:"|?*]/.test(s.slice(3))) continue
+    const key = s.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(s)
+  }
+  return out
+}
+
 // Dual mode: Tauri desktop uses IPC invoke; browser dev mode uses HTTP
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
