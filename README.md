@@ -34,6 +34,35 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ---
 
+## 📸 Screenshots
+
+> **Privacy note:** These captures come from the real DiskScope desktop UI running on fully synthetic, anonymized sample data (`C:\Users\Alex\...`, generic file names). No real user paths, account names, or personal files are shown.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/treemap.png" alt="DiskScope Treemap view" />
+      <br/><b>Treemap</b> — nested folder hierarchy with in-place hover highlight
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/sunburst.png" alt="DiskScope Sunburst view" />
+      <br/><b>Sunburst</b> — multi-color radial breakdown by folder and file type
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/search.png" alt="DiskScope Everything-style search" />
+      <br/><b>Everything-style search</b> — <code>size:&gt;1gb file:</code> linked to every view
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/report.png" alt="DiskScope Report Center" />
+      <br/><b>Report Center</b> — HTML / CSV / JSON export and print-to-PDF
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 📦 Direct Download (No Build Needed)
 
 Download from the [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) (Windows 10/11 x64):
