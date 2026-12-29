@@ -313,6 +313,8 @@ const ptBR: Messages = {
   'status.lastScan': 'Última análise {time}',
   'status.shortcuts': '/ Pesquisar · Esc Voltar',
   'status.elevating': 'Solicitando privilégios de administrador para análise rápida…',
+  'status.elevatePrompt': 'Permissão de administrador necessária: para ler o $MFT NTFS diretamente e verificar em segundos, o Windows exibirá um aviso UAC — clique em "Sim". Você também pode verificar com privilégios padrão (mais lento).',
+  'status.scanStandard': 'Verificar com privilégios padrão',
   'status.elevateFailed': 'Elevação incompleta ({msg}), analisando com permissão padrão',
   'status.scheduledDone': 'Análise agendada concluída: {msg} ({n} arquivos)',
   'status.scanDone': 'Análise concluída: {n} arquivos em {sec}s',

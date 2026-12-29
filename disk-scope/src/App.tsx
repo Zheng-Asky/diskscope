@@ -53,6 +53,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false)
   const [scanProgress, setScanProgress] = useState<{ phase: string; files: number; bytes: number; elapsedMs: number } | null>(null)
   const [scanPaused, setScanPaused] = useState(false)
+  const [showElevateNotice, setShowElevateNotice] = useState(false)
   const scanningRef = useRef(false)
   scanningRef.current = scanning
   const [error, setError] = useState('')
@@ -243,19 +244,23 @@ export default function App() {
     }
   }, [drive])
 
-  const doScan = useCallback(async (targetDrive?: string) => {
+  const doScan = useCallback(async (targetDrive?: string, skipElevation = false) => {
     const d = targetDrive || drive
     if (!d || scanningRef.current) return
     // Keep the selected drive and the scan result in sync when an explicit target drive is passed.
     if (d !== driveRef.current) { driveRef.current = d; setDrive(d) }
 
-    // On-demand elevation: for the Tauri desktop build as a non-admin, Scan triggers one UAC prompt and restarts.
+    // On-demand elevation: for the Tauri desktop build as a non-admin, Scan shows why
+    // administrator rights are needed, then triggers one UAC prompt and restarts.
     // UNC shares and cloud folders are read-only sources and never require elevation.
     const sourceKind = drives.find((x) => x.name.toLowerCase() === d.toLowerCase())?.kind
       || (d.startsWith('\\\\') ? 'unc' : 'local')
-    if ('__TAURI_INTERNALS__' in window && sourceKind === 'local') {
+    if (!skipElevation && '__TAURI_INTERNALS__' in window && sourceKind === 'local') {
       const admin = await api.isAdmin().catch(() => false)
       if (!admin) {
+        setShowElevateNotice(true)
+        // Let the notice paint before Windows takes focus with the UAC dialog.
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 120))
         try {
           notify(t('status.elevating'))
           await api.restartAsAdmin(d)
@@ -263,11 +268,13 @@ export default function App() {
           return
         } catch (e) {
           // User canceled UAC or elevation failed: fall back to a standard-privilege scan without blocking
+          setShowElevateNotice(false)
           notify(t('status.elevateFailed', { msg: (e as Error).message }))
         }
       }
     }
 
+    setShowElevateNotice(false)
     setScanning(true); setScanProgress(null); setScanPaused(false); setError(''); setDiff(null); setMultiSelected([]); setHoverPath(null); setHoverCategory(null)
     try {
       const data = await api.scanAsync(d, (p) => {
@@ -609,6 +616,16 @@ export default function App() {
       </header>
 
       {error && <div className="error-bar">{error}</div>}
+
+      {showElevateNotice && (
+        <div className="elevate-banner" role="status">
+          <span className="elevate-icon">!</span>
+          <span>{t('status.elevatePrompt')}</span>
+          <button className="btn btn-sm" onClick={() => { setShowElevateNotice(false); void doScan(drive, true) }}>
+            {t('status.scanStandard')}
+          </button>
+        </div>
+      )}
 
       <div className="layout">
         <aside className="sidebar">

@@ -313,6 +313,8 @@ const zhTW: Messages = {
   'status.lastScan': '最後掃描 {time}',
   'status.shortcuts': '/ 搜尋 · Esc 返回',
   'status.elevating': '正在請求管理員權限以啟用秒級掃描…',
+  'status.elevatePrompt': '申請管理員權限：為直讀 NTFS $MFT 實現秒級掃描，Windows 將彈出 UAC 對話框，請點擊「是」；也可選擇以標準權限掃描（較慢）。',
+  'status.scanStandard': '以標準權限掃描',
   'status.elevateFailed': '提權未完成（{msg}），以標準權限掃描',
   'status.scheduledDone': '排程掃描完成：{msg}（{n} 檔案）',
   'status.scanDone': '掃描完成：{n} 個檔案，用時 {sec}s',

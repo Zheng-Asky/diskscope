@@ -312,6 +312,8 @@ export const zhCN = {
   'status.lastScan': '最后扫描 {time}',
   'status.shortcuts': '/ 搜索 · Esc 返回',
   'status.elevating': '正在请求管理员权限以启用秒级扫描…',
+  'status.elevatePrompt': '申请管理员权限：为直读 NTFS $MFT 实现秒级扫描，Windows 将弹出 UAC 对话框，请点击「是」；也可选择以标准权限扫描（较慢）。',
+  'status.scanStandard': '以标准权限扫描',
   'status.elevateFailed': '提权未完成（{msg}），以标准权限扫描',
   'status.scheduledDone': '定时扫描完成：{msg}（{n} 文件）',
   'status.scanDone': '扫描完成：{n} 个文件，用时 {sec}s',

@@ -313,6 +313,8 @@ const de: Messages = {
   'status.lastScan': 'Letzter Scan {time}',
   'status.shortcuts': '/ Suche · Esc Zurück',
   'status.elevating': 'Administratorrechte für Schnellscan werden angefordert…',
+  'status.elevatePrompt': 'Administratorrechte erforderlich: Für den direkten NTFS-$MFT-Zugriff (Sekundenscan) zeigt Windows eine UAC-Abfrage — bitte „Ja“ klicken. Alternativ mit Standardrechten scannen (langsamer).',
+  'status.scanStandard': 'Mit Standardrechten scannen',
   'status.elevateFailed': 'Rechteanfrage unvollständig ({msg}), Scan mit Standardrechten',
   'status.scheduledDone': 'Geplanter Scan abgeschlossen: {msg} ({n} Dateien)',
   'status.scanDone': 'Scan abgeschlossen: {n} Dateien in {sec}s',

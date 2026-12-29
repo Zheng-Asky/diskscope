@@ -313,6 +313,8 @@ const ja: Messages = {
   'status.lastScan': '最終スキャン {time}',
   'status.shortcuts': '/ 検索 · Esc 戻る',
   'status.elevating': '高速スキャンのため管理者権限を要求中…',
+  'status.elevatePrompt': '管理者権限が必要です：NTFS $MFT を直接読み取り秒単位でスキャンするため、Windows の UAC ダイアログが表示されます。「はい」をクリックしてください。標準権限でもスキャンできます（低速）。',
+  'status.scanStandard': '標準権限でスキャン',
   'status.elevateFailed': '権限取得失敗（{msg}）、標準権限でスキャンします',
   'status.scheduledDone': 'スケジュールスキャン完了：{msg}（{n} ファイル）',
   'status.scanDone': 'スキャン完了：{n} ファイル、{sec}s',

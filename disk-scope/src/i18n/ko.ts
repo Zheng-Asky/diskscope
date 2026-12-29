@@ -313,6 +313,8 @@ const ko: Messages = {
   'status.lastScan': '마지막 스캔 {time}',
   'status.shortcuts': '/ 검색 · Esc 뒤로',
   'status.elevating': '고속 스캔을 위해 관리자 권한 요청 중…',
+  'status.elevatePrompt': '관리자 권한 필요: NTFS $MFT를 직접 읽어 수 초 내 검사하기 위해 Windows UAC 대화상자가 표시됩니다. «예»를 클릭하세요. 표준 권한으로도 검사할 수 있습니다(느림).',
+  'status.scanStandard': '표준 권한으로 검사',
   'status.elevateFailed': '권한 획득 실패({msg}), 표준 권한으로 스캔합니다',
   'status.scheduledDone': '예약 스캔 완료: {msg}({n}파일)',
   'status.scanDone': '스캔 완료: {n}개 파일, {sec}s',

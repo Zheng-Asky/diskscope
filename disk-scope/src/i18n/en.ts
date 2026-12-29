@@ -313,6 +313,8 @@ const en: Messages = {
   'status.lastScan': 'Last scan {time}',
   'status.shortcuts': '/ Search · Esc Back',
   'status.elevating': 'Requesting administrator privileges for fast scanning…',
+  'status.elevatePrompt': 'Administrator permission required: to read NTFS $MFT directly for second-level scans, Windows will show a UAC prompt — please click "Yes". You can also scan with standard privileges (slower).',
+  'status.scanStandard': 'Scan with standard privileges',
   'status.elevateFailed': 'Elevation incomplete ({msg}), scanning with standard privileges',
   'status.scheduledDone': 'Scheduled scan complete: {msg} ({n} files)',
   'status.scanDone': 'Scan complete: {n} files in {sec}s',

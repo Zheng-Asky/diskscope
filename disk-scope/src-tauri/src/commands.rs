@@ -196,8 +196,13 @@ pub(crate) fn validate_elevated_drive(drive: &str, settings: &crate::settings::A
 }
 
 #[tauri::command]
-pub fn restart_as_admin(drive: String) -> Result<(), String> {
-    let drive = validate_elevated_drive(&drive, &crate::settings::load())?;
+pub async fn restart_as_admin(drive: String) -> Result<(), String> {
+    let verified = validate_elevated_drive(&drive, &crate::settings::load())?;
+    tauri::async_runtime::spawn_blocking(move || restart_as_admin_blocking(&verified))
+        .await.unwrap_or_else(|e| Err(format!("Elevation task failed: {}", e)))
+}
+
+fn restart_as_admin_blocking(drive: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use windows::core::PCWSTR;
@@ -205,7 +210,8 @@ pub fn restart_as_admin(drive: String) -> Result<(), String> {
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
         let exe = std::env::current_exe().map_err(|e| format!("Failed to locate exe path: {}", e))?;
-        let exe_path = exe.to_string_lossy().into_owned();
+        // Quote lpFile: the installation path may contain spaces (e.g. "Disk Management Tool").
+        let exe_path = format!("\"{}\"", exe.to_string_lossy());
         let params = format!("--scan {}", drive);
 
         let wop: Vec<u16> = "runas".encode_utf16().chain(std::iter::once(0)).collect();

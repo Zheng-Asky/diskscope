@@ -313,6 +313,8 @@ const es: Messages = {
   'status.lastScan': 'Último análisis {time}',
   'status.shortcuts': '/ Buscar · Esc Atrás',
   'status.elevating': 'Solicitando permisos de administrador para el análisis rápido…',
+  'status.elevatePrompt': 'Se requieren permisos de administrador: para leer $MFT de NTFS directamente y analizar en segundos, Windows mostrará un aviso UAC — pulse «Sí». También puede analizar con permisos estándar (más lento).',
+  'status.scanStandard': 'Analizar con permisos estándar',
   'status.elevateFailed': 'Elevación incompleta ({msg}), analizando con permisos estándar',
   'status.scheduledDone': 'Análisis programado completado: {msg} ({n} archivos)',
   'status.scanDone': 'Análisis completado: {n} archivos en {sec}s',

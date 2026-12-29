@@ -313,6 +313,8 @@ const fr: Messages = {
   'status.lastScan': 'Dernière analyse {time}',
   'status.shortcuts': '/ Recherche · Échap Retour',
   'status.elevating': 'Demande des droits administrateur pour le scan rapide…',
+  'status.elevatePrompt': 'Droits administrateur requis : pour lire directement le $MFT NTFS et analyser en quelques secondes, Windows affichera une invite UAC — cliquez sur « Oui ». Vous pouvez aussi analyser avec les droits standards (plus lent).',
+  'status.scanStandard': 'Analyser avec les droits standards',
   'status.elevateFailed': 'Élévation incomplète ({msg}), analyse avec droits standard',
   'status.scheduledDone': 'Analyse planifiée terminée : {msg} ({n} fichiers)',
   'status.scanDone': 'Analyse terminée : {n} fichiers en {sec}s',
