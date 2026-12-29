@@ -20,6 +20,9 @@ pub fn run(pending_scan: Option<String>) {
             crate::settings::apply(&crate::settings::load());
             commands::restore_schedule(app.handle().clone());
             commands::debug_log("app setup ok");
+            if std::env::args().any(|a| a == "--scan") {
+                commands::write_elevated_ready();
+            }
             Ok(())
         })
         .manage(commands::PendingScan(std::sync::Mutex::new(pending_scan)))
@@ -500,6 +503,19 @@ mod tests {
             drives.iter().map(|d| (d.name.as_str(), d.total, d.kind.as_str())).collect::<Vec<_>>());
         assert!(elapsed < std::time::Duration::from_secs(2), "drive enumeration must not block the UI");
         assert!(drives.iter().any(|d| d.name == "C:"), "system drive must be listed");
+    }
+
+    /// Opt-in real-machine check: scan a mapped network drive with bounded traversal.
+    #[test]
+    #[ignore = "reads the local mapped network drive X: (read-only)"]
+    fn test_real_network_drive_scan() {
+        let root = r"X:\";
+        if !std::path::Path::new(root).exists() { eprintln!("X: not present; nothing scanned"); return }
+        let res = crate::engine::scan_with_progress(root, 1, 2_000, 50, None, None)
+            .expect("network drive scan must complete");
+        assert!(res.meta.engine.contains("read-only"), "network drive must use read-only traversal: {}", res.meta.engine);
+        assert!(res.root.file_count > 0, "network drive root must contain entries");
+        eprintln!("network drive scan: {} files, engine={}", res.meta.file_count, res.meta.engine);
     }
 
     /// Opt-in real-machine check: resolve the owner of a local Windows file.

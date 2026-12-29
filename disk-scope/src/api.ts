@@ -160,12 +160,14 @@ export const api = {
     let unProgress: (() => void) | undefined
     let unDone: (() => void) | undefined
     let unCancel: (() => void) | undefined
+    let unFailed: (() => void) | undefined
     try {
       return await new Promise<ScanResult>((resolve, reject) => {
         void (async () => {
           unProgress = await listen<{ drive: string; phase: string; files: number; bytes: number; elapsedMs: number }>(
             'scan-progress', (e) => onProgress?.(e.payload))
           unCancel = await listen('scan-cancelled', () => reject(new Error('SCAN_CANCELLED')))
+          unFailed = await listen<{ message: string }>('scan-failed', (e) => reject(new Error(e.payload.message)))
           unDone = await listen<ScanResult>('scan-complete', (e) => resolve(e.payload))
           await invoke('scan_drive_async', { drive })
         })().catch(reject)
@@ -174,7 +176,7 @@ export const api = {
       if ((e as Error).message === 'SCAN_CANCELLED') onCancelled?.()
       throw e
     } finally {
-      unProgress?.(); unDone?.(); unCancel?.()
+      unProgress?.(); unDone?.(); unCancel?.(); unFailed?.()
     }
   },
 

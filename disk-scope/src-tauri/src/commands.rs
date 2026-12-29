@@ -148,7 +148,22 @@ pub async fn disk_health(drive: String) -> DiskHealth {
 #[tauri::command]
 pub fn is_admin() -> bool {
     #[cfg(windows)]
-    let admin = unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() };
+    let admin = unsafe {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut token = HANDLE::default();
+        let opened = OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_ok();
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut size = 0u32;
+        let elevated = opened && GetTokenInformation(
+            token, TokenElevation,
+            Some(&mut elevation as *mut _ as *mut std::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut size,
+        ).is_ok() && elevation.TokenIsElevated != 0;
+        if opened { let _ = CloseHandle(token); }
+        elevated
+    };
     #[cfg(not(windows))]
     let admin = false;
     debug_log(&format!("is_admin -> {}", admin));
@@ -218,6 +233,19 @@ pub async fn restart_as_admin(drive: String) -> Result<(), String> {
         .await.unwrap_or_else(|e| Err(format!("Elevation task failed: {}", e)))
 }
 
+fn elevated_ready_path() -> Option<PathBuf> {
+    std::env::var("APPDATA").ok()
+        .map(|p| PathBuf::from(p).join("DiskScope").join("elevated-ready"))
+}
+
+/// Signal from the elevated process that its Tauri setup completed successfully.
+pub(crate) fn write_elevated_ready() {
+    if let Some(p) = elevated_ready_path() {
+        if let Some(parent) = p.parent() { let _ = fs::create_dir_all(parent); }
+        let _ = fs::write(&p, format!("{}", now_ms()));
+    }
+}
+
 fn restart_as_admin_blocking(drive: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -229,6 +257,7 @@ fn restart_as_admin_blocking(drive: &str) -> Result<(), String> {
         // Quote lpFile: the installation path may contain spaces (e.g. "Disk Management Tool").
         let exe_path = format!("\"{}\"", exe.to_string_lossy());
         let params = format!("--scan {}", drive);
+        if let Some(ready) = elevated_ready_path() { let _ = fs::remove_file(&ready); }
 
         let wop: Vec<u16> = "runas".encode_utf16().chain(std::iter::once(0)).collect();
         let wfile: Vec<u16> = exe_path.encode_utf16().chain(std::iter::once(0)).collect();
@@ -248,8 +277,18 @@ fn restart_as_admin_blocking(drive: &str) -> Result<(), String> {
         if (ret.0 as isize) <= 32 {
             return Err(format!("Elevated launch failed (code {})", ret.0 as isize));
         }
-        // Elevated process started; exit the current non-admin process
-        std::process::exit(0);
+        // Wait for the elevated process to confirm its WebView2/Tauri setup succeeded
+        // before terminating this instance; otherwise a failed elevation leaves no window.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            if elevated_ready_path().map(|p| p.exists()).unwrap_or(false) {
+                debug_log("elevated process ready");
+                std::process::exit(0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        debug_log("elevated process ready timeout");
+        Err("Elevated process did not become ready in time; scanning with standard privileges".into())
     }
     #[cfg(not(windows))]
     {
@@ -321,25 +360,41 @@ pub fn scan_drive_async(
         files: 0, bytes: 0, elapsed_ms: 0, paused: false,
     });
     std::thread::spawn(move || {
-        let result = engine::scan_with_progress(
-            &done_drive,
-            max_depth.unwrap_or(7).clamp(1, 64),
-            max_files.unwrap_or(500_000).clamp(1_000, 2_000_000),
-            max_children.unwrap_or(150).clamp(20, 1_000),
-            Some(sink), Some(control.clone()),
-        );
+        // Catch panics so ACTIVE_SCAN is always released and the UI never waits forever.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine::scan_with_progress(
+                &done_drive,
+                max_depth.unwrap_or(7).clamp(1, 64),
+                max_files.unwrap_or(500_000).clamp(1_000, 2_000_000),
+                max_children.unwrap_or(150).clamp(20, 1_000),
+                Some(sink), Some(control.clone()),
+            )
+        }));
         if let Ok(mut g) = active_scan().lock() { *g = None }
-        if control.canceled() {
-            debug_log(&format!("scan_drive_async cancelled drive={}", done_drive));
-            let _ = app_done.emit("scan-cancelled", serde_json::json!({ "drive": done_drive }));
-        } else if let Some(res) = result {
-            debug_log(&format!("scan_drive_async complete drive={} files={} engine={}",
-                res.meta.drive, res.meta.file_count, res.meta.engine));
-            authorize_drive(&res.meta.drive);
-            control.emit(&done_drive, "done", res.meta.file_count, res.meta.total_bytes, Some(final_sink.as_ref()));
-            let _ = app_done.emit("scan-complete", res);
-        } else {
-            debug_log(&format!("scan_drive_async no result drive={}", done_drive));
+        match outcome {
+            Ok(Some(res)) if !control.canceled() => {
+                debug_log(&format!("scan_drive_async complete drive={} files={} engine={}",
+                    res.meta.drive, res.meta.file_count, res.meta.engine));
+                authorize_drive(&res.meta.drive);
+                control.emit(&done_drive, "done", res.meta.file_count, res.meta.total_bytes, Some(final_sink.as_ref()));
+                let _ = app_done.emit("scan-complete", res);
+            }
+            Ok(_) if control.canceled() => {
+                debug_log(&format!("scan_drive_async cancelled drive={}", done_drive));
+                let _ = app_done.emit("scan-cancelled", serde_json::json!({ "drive": done_drive }));
+            }
+            Ok(_) => {
+                debug_log(&format!("scan_drive_async no result drive={}", done_drive));
+                let _ = app_done.emit("scan-failed", serde_json::json!({
+                    "drive": done_drive, "message": "Scan returned no results"
+                }));
+            }
+            Err(_) => {
+                debug_log(&format!("scan_drive_async panicked drive={}", done_drive));
+                let _ = app_done.emit("scan-failed", serde_json::json!({
+                    "drive": done_drive, "message": "Scan engine encountered an unexpected error"
+                }));
+            }
         }
     });
     Ok(())

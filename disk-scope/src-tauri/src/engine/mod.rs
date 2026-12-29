@@ -139,7 +139,21 @@ pub(crate) fn drive_root(drive: &str) -> String {
 
 fn is_local_volume_root(drive: &str) -> bool {
     let b = drive.as_bytes();
-    b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
+    if !(b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\') {
+        return false
+    }
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+        // DRIVE_FIXED = 3. MFT direct read only works on local NTFS volumes; mapped
+        // network drives (DRIVE_REMOTE = 4) must go straight to recursive traversal
+        // instead of attempting to open \\.\X: and stalling or failing.
+        let w: Vec<u16> = drive.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) == 3 }
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 /// Aggregate pruned children into a single non-deletable virtual node.
