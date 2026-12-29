@@ -183,7 +183,7 @@ export const api = {
           trace('listeners ready; invoking scan_drive_async')
           await invoke('scan_drive_async', { drive })
           trace('scan_drive_async returned')
-        })().catch((e) => { trace(`error ${(e as Error).message}`); reject(e) })
+        })().catch((e) => { trace(`error ${String(e)}`); reject(e) })
       })
       return await waitListeners
     } catch (e) {
