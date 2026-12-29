@@ -9,11 +9,13 @@ mod hash;
 mod models;
 mod policy;
 mod schedule;
+mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(pending_scan: Option<String>) {
     tauri::Builder::default()
         .setup(|app| {
+            crate::settings::apply(&crate::settings::load());
             commands::restore_schedule(app.handle().clone());
             Ok(())
         })
@@ -25,6 +27,8 @@ pub fn run(pending_scan: Option<String>) {
             commands::restart_as_admin,
             commands::list_drives,
             commands::scan_drive,
+            commands::scan_drive_async,
+            commands::cancel_scan,
             commands::list_snapshots,
             commands::save_snapshot,
             commands::load_snapshot,
@@ -42,6 +46,8 @@ pub fn run(pending_scan: Option<String>) {
             commands::configure_schedule,
             commands::get_schedule_config,
             commands::schedule_status,
+            commands::get_settings,
+            commands::save_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -136,8 +142,8 @@ mod tests {
         assert_eq!(crate::models::FileCategory::from_ext(".TS"), crate::models::FileCategory::Code);
         assert_eq!(crate::models::FileCategory::from_ext("docx"), crate::models::FileCategory::Document);
         assert_eq!(crate::models::FileCategory::from_ext("unknownxyz"), crate::models::FileCategory::Other);
-        assert!(crate::policy::excluded().contains("node_modules"));
-        assert!(crate::policy::excluded().contains("$recycle.bin"));
+        assert!(crate::policy::is_excluded("node_modules"));
+        assert!(crate::policy::is_excluded("$recycle.bin"));
     }
 
     /// H4 regression: civil date conversions and month lengths used by the scheduler.
@@ -286,6 +292,55 @@ mod tests {
         assert!(crate::cleanup::covered_by_parent(r"c:\users\zheng\appdata\local\temp\dir\a.txt", &deleted));
         assert!(!crate::cleanup::covered_by_parent(r"c:\users\zheng\appdata\local\temp\dir2\a.txt", &deleted));
         assert!(!crate::cleanup::covered_by_parent(r"c:\users\zheng\appdata\local\temp", &deleted));
+    }
+
+    /// User exclusion rules merge with the built-in policy without removing base rules.
+    #[test]
+    fn test_user_exclusion_override() {
+        crate::policy::set_user_excluded(&["build_output".into(), "  CACHE_DIR ".into()]);
+        assert!(crate::policy::is_excluded("build_output"));
+        assert!(crate::policy::is_excluded("cache_dir"));
+        assert!(crate::policy::is_excluded("node_modules"));
+        assert!(!crate::policy::is_excluded("regular_folder"));
+        crate::policy::set_user_excluded(&[]);
+    }
+
+    /// ScanControl cancels cooperatively and throttles progress events.
+    #[test]
+    fn test_scan_control_cancel_and_throttle() {
+        use crate::engine::{ScanControl, ScanProgress};
+        use std::sync::{Arc, Mutex};
+        let control = Arc::new(ScanControl::new());
+        let events = Arc::new(Mutex::new(Vec::<ScanProgress>::new()));
+        let sink_events = events.clone();
+        let sink: crate::engine::ProgressSink = Arc::new(move |p| sink_events.lock().unwrap().push(p));
+        for _ in 0..20 {
+            control.emit("C:", "traversing", 1, 100, Some(sink.as_ref()));
+        }
+        assert!(events.lock().unwrap().len() <= 1, "progress must be throttled");
+        assert!(!control.canceled());
+        control.request_cancel();
+        assert!(control.canceled());
+    }
+
+    /// Snapshots are stored gzip-compressed; legacy plain .json files remain readable.
+    #[test]
+    fn test_snapshot_gzip_roundtrip_and_legacy() {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+        let dir = std::env::temp_dir().join(format!("diskscope-snap-test-{}-{:x}", std::process::id(), nanos));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = make_result("C:", 100, 100, &[("C:\\a.txt", 100)]);
+        let snap = Snapshot {
+            id: "s1".into(), name: "n".into(), created_at: 1,
+            drive: Some("C:".into()), result: r,
+        };
+        crate::commands::write_snapshot(&dir, "s1", &snap).unwrap();
+        let bytes = std::fs::read(dir.join("s1.json.gz")).unwrap();
+        assert_eq!(&bytes[0..2], &[0x1f, 0x8b], "gzip magic header");
+        std::fs::write(dir.join("s2.json"), serde_json::to_string(&snap).unwrap()).unwrap();
+        assert_eq!(crate::commands::load_snapshot_from(&dir, "s1").unwrap().name, "n");
+        assert_eq!(crate::commands::load_snapshot_from(&dir, "s2").unwrap().name, "n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 2nd-round H3 regression: hash reads are bounded to authorized scanned drives

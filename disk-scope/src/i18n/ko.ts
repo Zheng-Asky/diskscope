@@ -344,6 +344,19 @@ const ko: Messages = {
   'report.auditCleanup': '정리',
   'report.auditUndo': '되돌리기',
   'report.auditItems': '항목 수',
+  'nav.cancelScan': '검사 취소',
+  'status.scanCancelled': '검사가 취소되었습니다',
+  'status.scanProgress': '{n}개 파일 · {sec}s',
+  'nav.settings': '설정',
+  'settings.title': '설정',
+  'settings.desc': '검사 제외 규칙, 스냅샷 보관 수, 정리 감사 로그를 구성합니다.',
+  'settings.baseExclude': '기본 제외 규칙(공용 정책)',
+  'settings.exclude': '추가 제외 규칙',
+  'settings.excludeHint': '한 줄에 폴더 또는 파일 이름 하나',
+  'settings.retention': '스냅샷 보관 수(0 = 무제한)',
+  'settings.audit': '정리 감사 로그 기록',
+  'settings.save': '설정 저장',
+  'settings.saved': '설정이 저장되었습니다',
 }
 
 export default ko

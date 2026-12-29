@@ -267,7 +267,8 @@ pub(crate) fn parse_mft_runs(record: &[u8], cluster_bytes: u64) -> Option<Vec<Mf
 }
 
 /// Direct MFT read: batch-read the $MFT data area, honoring its runlist when fragmented.
-fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
+fn read_mft(volume: &str, control: Option<&super::ScanControl>,
+            emit: &dyn Fn(&str, u64, u64)) -> Result<Vec<MftEntry>, String> {
     let path = format!(r"\\.\{}", volume.trim_end_matches('\\'));
     let wpath = wide(&path);
     let handle = unsafe {
@@ -353,6 +354,10 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
     for (disk_start, record_start, record_count) in plan {
         let mut local = 0u64;
         while local < record_count {
+            if control.map(|c| c.canceled()).unwrap_or(false) {
+                unsafe { let _ = windows::Win32::Foundation::CloseHandle(handle); }
+                return Err("MFT scan cancelled".into());
+            }
             let this_chunk = ((record_count - local) as usize).min(chunk_records);
             let bytes = this_chunk * record_size as usize;
 
@@ -375,6 +380,7 @@ fn read_mft(volume: &str) -> Result<Vec<MftEntry>, String> {
                 }
             }
             local += this_chunk as u64;
+            emit("reading-mft", record_start + local, entries.len() as u64);
         }
     }
 
@@ -399,7 +405,7 @@ pub struct MftScanOutput {
 pub(crate) fn prune_excluded(entries: Vec<MftEntry>) -> Vec<MftEntry> {
     let mut excluded: HashSet<u64> = entries.iter()
         .filter(|e| (e.file_ref < 16 && e.file_ref != 5)
-            || (e.is_dir && crate::policy::excluded().contains(&e.name.to_lowercase())))
+            || (e.is_dir && crate::policy::is_excluded(&e.name.to_lowercase())))
         .map(|e| e.file_ref)
         .collect();
     if excluded.is_empty() { return entries }
@@ -635,14 +641,20 @@ fn build_tree(
     (root, top, dups, file_count, dir_count, truncated || orphan_count > 0)
 }
 
-/// MFT direct-read entry: returns full scan output including duration and truncation status.
-pub fn scan_mft(drive: &str, max_files: usize, max_depth: usize, max_children: usize) -> Result<MftScanOutput, String> {
+/// MFT direct read with optional progress reporting and cancellation.
+pub fn scan_mft_control(
+    drive: &str, max_files: usize, max_depth: usize, max_children: usize,
+    control: Option<std::sync::Arc<super::ScanControl>>, emit: &dyn Fn(&str, u64, u64),
+) -> Result<MftScanOutput, String> {
     let started = Instant::now();
-    let entries = read_mft(drive)?;
+    let entries = read_mft(drive, control.as_deref(), emit)?;
+    if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return Err("MFT scan cancelled".into()) }
+    emit("building-tree", 0, entries.len() as u64);
     // Enforce max_files while building the tree rather than truncating raw MFT records,
     // which would orphan children whose parent record was cut off.
     let (root, top_files, duplicate_groups, file_count, dir_count, tree_truncated) =
         build_tree(entries, drive, max_depth, max_children, max_files);
+    if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return Err("MFT scan cancelled".into()) }
     let duration_ms = started.elapsed().as_millis() as u64;
     let label = format!("MFT direct read · {}ms", duration_ms);
     Ok(MftScanOutput {

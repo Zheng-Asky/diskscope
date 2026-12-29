@@ -299,8 +299,10 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     let to_recycle_bin = all_recyclable && succeeded > 0;
     if succeeded > 0 {
         crate::audit::push_undo(succeeded_paths);
-        if let Err(e) = crate::audit::append("cleanup", succeeded, failed, freed, to_recycle_bin, results.clone()) {
-            eprintln!("[diskscope] Cleanup audit log failed: {}", e);
+        if crate::audit::is_enabled() {
+            if let Err(e) = crate::audit::append("cleanup", succeeded, failed, freed, to_recycle_bin, results.clone()) {
+                eprintln!("[diskscope] Cleanup audit log failed: {}", e);
+            }
         }
     }
 

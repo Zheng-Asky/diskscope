@@ -344,6 +344,19 @@ const es: Messages = {
   'report.auditCleanup': 'Limpieza',
   'report.auditUndo': 'Deshacer',
   'report.auditItems': 'Elementos',
+  'nav.cancelScan': 'Cancelar análisis',
+  'status.scanCancelled': 'Análisis cancelado',
+  'status.scanProgress': '{n} archivos · {sec}s',
+  'nav.settings': 'Ajustes',
+  'settings.title': 'Ajustes',
+  'settings.desc': 'Configure exclusiones de análisis, retención de instantáneas y registro de limpieza.',
+  'settings.baseExclude': 'Exclusiones integradas (política compartida)',
+  'settings.exclude': 'Exclusiones adicionales',
+  'settings.excludeHint': 'Un nombre de carpeta o archivo por línea',
+  'settings.retention': 'Retención de instantáneas (0 = sin límite)',
+  'settings.audit': 'Registrar auditoría de limpieza',
+  'settings.save': 'Guardar ajustes',
+  'settings.saved': 'Ajustes guardados',
 }
 
 export default es

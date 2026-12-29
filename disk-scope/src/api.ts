@@ -76,6 +76,39 @@ export const api = {
     return req<ScanResult>('/api/scan', { method: 'POST', body: JSON.stringify(args) })
   },
 
+  scanAsync: async (
+    drive: string,
+    onProgress?: (p: { drive: string; phase: string; files: number; bytes: number; elapsedMs: number }) => void,
+    onCancelled?: () => void,
+  ): Promise<ScanResult> => {
+    if (!isTauri()) return api.scan(drive)
+    const { listen } = await import('@tauri-apps/api/event')
+    let unProgress: (() => void) | undefined
+    let unDone: (() => void) | undefined
+    let unCancel: (() => void) | undefined
+    try {
+      return await new Promise<ScanResult>((resolve, reject) => {
+        void (async () => {
+          unProgress = await listen<{ drive: string; phase: string; files: number; bytes: number; elapsedMs: number }>(
+            'scan-progress', (e) => onProgress?.(e.payload))
+          unCancel = await listen('scan-cancelled', () => reject(new Error('SCAN_CANCELLED')))
+          unDone = await listen<ScanResult>('scan-complete', (e) => resolve(e.payload))
+          await invoke('scan_drive_async', { drive })
+        })().catch(reject)
+      })
+    } catch (e) {
+      if ((e as Error).message === 'SCAN_CANCELLED') onCancelled?.()
+      throw e
+    } finally {
+      unProgress?.(); unDone?.(); unCancel?.()
+    }
+  },
+
+  cancelScan: async (): Promise<boolean> => {
+    if (isTauri()) return invoke<boolean>('cancel_scan')
+    return false
+  },
+
   snapshots: async () => {
     if (isTauri()) return { snapshots: await invoke<Snapshot[]>('list_snapshots') }
     return req<{ snapshots: Snapshot[] }>('/api/snapshots')
@@ -188,6 +221,20 @@ export const api = {
   configureSchedule: async (config: ScheduleConfig): Promise<boolean> => {
     if (isTauri()) return invoke<boolean>('configure_schedule', { config })
     return config.enabled // Browser mode simulates scheduling on the frontend only
+  },
+
+  getSettings: async (): Promise<{ exclude: string[]; snapshotRetention: number; auditLogEnabled: boolean }> => {
+    if (isTauri()) return invoke('get_settings')
+    try {
+      const raw = localStorage.getItem('diskscope.settings')
+      return raw ? JSON.parse(raw) : { exclude: [], snapshotRetention: 50, auditLogEnabled: true }
+    } catch { return { exclude: [], snapshotRetention: 50, auditLogEnabled: true } }
+  },
+
+  saveSettings: async (settings: { exclude: string[]; snapshotRetention: number; auditLogEnabled: boolean })
+    : Promise<{ exclude: string[]; snapshotRetention: number; auditLogEnabled: boolean }> => {
+    if (isTauri()) return invoke('save_settings', { settings })
+    return settings
   },
 
   scheduleConfig: async (): Promise<ScheduleConfig | null> => {

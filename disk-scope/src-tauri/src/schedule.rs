@@ -192,10 +192,7 @@ pub fn start(app: tauri::AppHandle, cfg: ScheduleConfig) -> bool {
                         result: result.clone(),
                     };
                     let saved = crate::commands::snapshot_dir()
-                        .and_then(|dir| serde_json::to_string(&snap)
-                            .map_err(|e| format!("Failed to serialize snapshot: {}", e))
-                            .and_then(|s| std::fs::write(dir.join(format!("{}.json", id)), s)
-                                .map_err(|e| e.to_string())));
+                        .and_then(|dir| crate::commands::write_snapshot(&dir, &id, &snap));
 
                     let ev = match saved {
                         Ok(()) => ScheduleEvent {

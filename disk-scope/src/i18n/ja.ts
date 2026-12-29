@@ -344,6 +344,19 @@ const ja: Messages = {
   'report.auditCleanup': '削除',
   'report.auditUndo': '元に戻す',
   'report.auditItems': '件数',
+  'nav.cancelScan': 'スキャンをキャンセル',
+  'status.scanCancelled': 'スキャンをキャンセルしました',
+  'status.scanProgress': '{n} 件 · {sec}s',
+  'nav.settings': '設定',
+  'settings.title': '設定',
+  'settings.desc': 'スキャン除外規則、スナップショット保持数、削除監査ログを設定します。',
+  'settings.baseExclude': '組み込み除外規則（共有ポリシー）',
+  'settings.exclude': '追加の除外規則',
+  'settings.excludeHint': '1 行に 1 つのフォルダー名またはファイル名',
+  'settings.retention': 'スナップショット保持数（0 = 無制限）',
+  'settings.audit': '削除監査ログを記録',
+  'settings.save': '設定を保存',
+  'settings.saved': '設定を保存しました',
 }
 
 export default ja

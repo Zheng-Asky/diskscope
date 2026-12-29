@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::State;
+use tauri::{Emitter, State};
 
 /// Drive to scan after an elevated restart (consumed once)
 pub struct PendingScan(pub std::sync::Mutex<Option<String>>);
@@ -153,6 +153,64 @@ pub fn list_drives() -> Vec<DriveInfo> {
     engine::list_drives()
 }
 
+static ACTIVE_SCAN: OnceLock<Mutex<Option<std::sync::Arc<engine::ScanControl>>>> = OnceLock::new();
+
+fn active_scan() -> &'static Mutex<Option<std::sync::Arc<engine::ScanControl>>> {
+    ACTIVE_SCAN.get_or_init(|| Mutex::new(None))
+}
+
+/// Request cancellation of the running background scan.
+#[tauri::command]
+pub fn cancel_scan() -> bool {
+    if let Ok(g) = active_scan().lock() {
+        if let Some(c) = g.as_ref() {
+            c.request_cancel();
+            return true
+        }
+    }
+    false
+}
+
+/// Start a background scan that emits `scan-progress` and `scan-complete` / `scan-cancelled` events.
+#[tauri::command]
+pub fn scan_drive_async(
+    app: tauri::AppHandle, drive: String,
+    max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>,
+) -> Result<(), String> {
+    let drive = validate_drive(&drive)?;
+    let control = std::sync::Arc::new(engine::ScanControl::new());
+    {
+        let mut g = active_scan().lock().map_err(|_| "Scan state unavailable".to_string())?;
+        if g.is_some() { return Err("A scan is already in progress".into()) }
+        *g = Some(control.clone());
+    }
+    let app_progress = app.clone();
+    let sink: engine::ProgressSink = std::sync::Arc::new(move |p| {
+        let _ = app_progress.emit("scan-progress", p);
+    });
+    let final_sink = sink.clone();
+    let app_done = app.clone();
+    let done_drive = drive.clone();
+    std::thread::spawn(move || {
+        let result = engine::scan_with_progress(
+            &done_drive,
+            max_depth.unwrap_or(7).clamp(1, 64),
+            max_files.unwrap_or(500_000).clamp(1_000, 2_000_000),
+            max_children.unwrap_or(150).clamp(20, 1_000),
+            Some(sink), Some(control.clone()),
+        );
+        if let Ok(mut g) = active_scan().lock() { *g = None }
+        if control.canceled() {
+            let _ = app_done.emit("scan-cancelled", serde_json::json!({ "drive": done_drive }));
+        } else if let Some(res) = result {
+            authorize_drive(&res.meta.drive);
+            control.emit(&done_drive, "done", res.meta.file_count, res.meta.total_bytes, Some(final_sink.as_ref()));
+            let _ = app_done.emit("scan-complete", res);
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> ScanResult {
     // Bound IPC parameters so a malformed request cannot trigger unbounded work or memory use.
@@ -168,6 +226,32 @@ pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usi
     res
 }
 
+/// Write a snapshot as gzip-compressed JSON; legacy plain `.json` files stay readable.
+pub(crate) fn write_snapshot(dir: &std::path::Path, id: &str, snap: &Snapshot) -> Result<(), String> {
+    use std::io::Write;
+    let s = serde_json::to_string(snap).map_err(|e| format!("Failed to serialize snapshot: {}", e))?;
+    let path = dir.join(format!("{}.json.gz", id));
+    let file = fs::File::create(path).map_err(|e| format!("Failed to save snapshot: {}", e))?;
+    let mut enc = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    enc.write_all(s.as_bytes()).map_err(|e| format!("Failed to compress snapshot: {}", e))?;
+    enc.finish().map_err(|e| format!("Failed to finalize snapshot: {}", e))?;
+    Ok(())
+}
+
+fn read_snapshot_file(path: &std::path::Path) -> Result<Snapshot, String> {
+    use std::io::Read;
+    let s = if path.file_name().and_then(|n| n.to_str()).map(|n| n.ends_with(".gz")).unwrap_or(false) {
+        let file = fs::File::open(path).map_err(|e| format!("Snapshot not found: {}", e))?;
+        let mut dec = flate2::read::GzDecoder::new(file);
+        let mut s = String::new();
+        dec.read_to_string(&mut s).map_err(|e| format!("Failed to decompress snapshot: {}", e))?;
+        s
+    } else {
+        fs::read_to_string(path).map_err(|e| format!("Snapshot not found: {}", e))?
+    };
+    serde_json::from_str(&s).map_err(|e| format!("Failed to parse snapshot: {}", e))
+}
+
 #[tauri::command]
 pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
     let dir = snapshot_dir()?;
@@ -175,17 +259,38 @@ pub fn list_snapshots() -> Result<Vec<Snapshot>, String> {
     if let Ok(entries) = fs::read_dir(dir) {
         for e in entries.flatten() {
             let p = e.path();
-            if p.extension().map(|x| x == "json").unwrap_or(false) {
-                if let Ok(s) = fs::read_to_string(&p) {
-                    if let Ok(snap) = serde_json::from_str::<Snapshot>(&s) {
-                        out.push(snap);
-                    }
-                }
+            let is_snap = p.file_name().and_then(|n| n.to_str())
+                .map(|n| n.ends_with(".json.gz") || n.ends_with(".json")).unwrap_or(false);
+            if is_snap {
+                if let Ok(snap) = read_snapshot_file(&p) { out.push(snap) }
             }
         }
     }
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(out)
+}
+
+/// Remove oldest snapshots beyond the configured retention (0 = unlimited).
+pub(crate) fn prune_snapshots(retention: usize) {
+    if retention == 0 { return }
+    let Ok(dir) = snapshot_dir() else { return };
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    let mut files: Vec<(u64, PathBuf)> = Vec::new();
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".json.gz") || name.ends_with(".json") {
+            let mtime = fs::metadata(&p).and_then(|m| m.modified()).ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64).unwrap_or(0);
+            files.push((mtime, p));
+        }
+    }
+    if files.len() <= retention { return }
+    files.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+    for (_, p) in files.into_iter().skip(retention) {
+        let _ = fs::remove_file(p);
+    }
 }
 
 #[tauri::command]
@@ -195,28 +300,35 @@ pub fn save_snapshot(name: String, result: ScanResult) -> Result<String, String>
         id: id.clone(), name, created_at: now_ms(),
         drive: Some(result.meta.drive.clone()), result,
     };
-    let path = snapshot_dir()?.join(format!("{}.json", id));
-    let s = serde_json::to_string(&snap).map_err(|e| format!("Failed to serialize snapshot: {}", e))?;
-    fs::write(path, s).map_err(|e| format!("Failed to save snapshot: {}", e))?;
+    let dir = snapshot_dir()?;
+    write_snapshot(&dir, &id, &snap)?;
+    prune_snapshots(crate::settings::load().snapshot_retention);
     Ok(id)
+}
+
+pub(crate) fn load_snapshot_from(dir: &std::path::Path, clean: &str) -> Result<Snapshot, String> {
+    let gz = dir.join(format!("{}.json.gz", clean));
+    let plain = dir.join(format!("{}.json", clean));
+    let path = if gz.exists() { gz } else { plain };
+    read_snapshot_file(&path)
 }
 
 #[tauri::command]
 pub fn load_snapshot(id: String) -> Result<Snapshot, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
     if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
-    let path = snapshot_dir()?.join(format!("{}.json", clean));
-    let s = fs::read_to_string(path).map_err(|e| format!("Snapshot not found: {}", e))?;
-    serde_json::from_str(&s).map_err(|e| format!("Failed to parse snapshot: {}", e))
+    load_snapshot_from(&snapshot_dir()?, &clean)
 }
 
-/// Delete a snapshot (ID whitelist sanitization; only deletes .json in our own directory)
+/// Delete a snapshot (ID whitelist sanitization; only deletes snapshot files in our own directory)
 #[tauri::command]
 pub fn delete_snapshot(id: String) -> Result<bool, String> {
     let clean: String = id.chars().filter(|c| c.is_alphanumeric() || *c == '-').collect();
     if clean.is_empty() { return Err("Invalid snapshot ID".into()) }
-    let path = snapshot_dir()?.join(format!("{}.json", clean));
-    if !path.exists() { return Ok(false) }
+    let dir = snapshot_dir()?;
+    let gz = dir.join(format!("{}.json.gz", clean));
+    let plain = dir.join(format!("{}.json", clean));
+    let path = if gz.exists() { gz } else if plain.exists() { plain } else { return Ok(false) };
     fs::remove_file(path).map_err(|e| format!("Delete failed: {}", e))?;
     Ok(true)
 }
@@ -480,4 +592,17 @@ pub fn get_schedule_config() -> Option<ScheduleConfig> {
 #[tauri::command]
 pub fn schedule_status() -> bool {
     crate::schedule::is_running()
+}
+
+/// Persisted user settings (exclusion rules, snapshot retention, audit log switch).
+#[tauri::command]
+pub fn get_settings() -> crate::settings::AppSettings {
+    crate::settings::load()
+}
+
+#[tauri::command]
+pub fn save_settings(settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
+    crate::settings::save(&settings)?;
+    prune_snapshots(settings.snapshot_retention);
+    Ok(settings)
 }

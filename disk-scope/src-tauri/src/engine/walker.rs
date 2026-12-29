@@ -7,10 +7,11 @@ use crate::models::{FileCategory, FileNode, TopFile};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) fn is_excluded(lower_name: &str) -> bool {
-    crate::policy::excluded().contains(lower_name)
+    crate::policy::is_excluded(lower_name)
 }
 
 pub struct Ctx {
@@ -23,6 +24,24 @@ pub struct Ctx {
     pub(crate) type_stats: HashMap<FileCategory, (u64, u64)>,
     pub(crate) top_files: Vec<TopFile>,
     pub(crate) by_size: HashMap<u64, Vec<(String, String)>>,
+    pub(crate) canceled: bool,
+    control: Option<Arc<super::ScanControl>>,
+    emit: Option<Arc<dyn Fn(u64, u64, &super::ScanControl) + Send + Sync>>,
+}
+
+impl Ctx {
+    fn check_cancel(&mut self) -> bool {
+        if self.control.as_ref().map(|c| c.canceled()).unwrap_or(false) {
+            self.canceled = true;
+            return true
+        }
+        false
+    }
+    fn emit(&self) {
+        if let (Some(c), Some(f)) = (&self.control, &self.emit) {
+            f(self.file_count, self.total_bytes, c);
+        }
+    }
 }
 
 /// Record one file's contribution to volume-wide statistics, top files, and duplicate candidates.
@@ -52,12 +71,14 @@ fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u
     let mut files = 0u64;
     let mut mtime = 0u64;
     for entry in entries.flatten() {
+        if ctx.check_cancel() { break }
         if ctx.nodes >= max_files { ctx.truncated = true; break }
         let fname = entry.file_name().to_string_lossy().into_owned();
         let lower = fname.to_lowercase();
         if is_excluded(&lower) { continue }
         let full = entry.path();
         ctx.nodes += 1;
+        if ctx.nodes % 1000 == 0 { ctx.emit() }
         let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
         if ft.is_dir() {
             let (t, f, m) = walk_bounded(&full, depth + 1, ctx, max_files);
@@ -102,12 +123,14 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
     ctx.dir_count += 1;
 
     for entry in entries.flatten() {
+        if ctx.check_cancel() { return None }
         if ctx.nodes >= max_files { ctx.truncated = true; break }
         let fname = entry.file_name().to_string_lossy().into_owned();
         let lower = fname.to_lowercase();
         if is_excluded(&lower) { continue }
         let full = entry.path();
         ctx.nodes += 1;
+        if ctx.nodes % 1000 == 0 { ctx.emit() }
 
         let ft = match entry.file_type() { Ok(t) => t, Err(_) => continue };
         if ft.is_dir() {
@@ -162,14 +185,21 @@ fn prune(node: &mut FileNode, max_children: usize) {
     }
 }
 
-pub fn scan_walk(root_path: &str, max_depth: usize, max_files: usize, max_children: usize)
-    -> (FileNode, Vec<TopFile>, Vec<crate::models::DuplicateGroup>, Ctx, u64)
-{
+pub fn scan_walk_control(
+    root_path: &str, max_depth: usize, max_files: usize, max_children: usize,
+    control: Option<Arc<super::ScanControl>>, sink: Option<super::ProgressSink>,
+) -> Option<(FileNode, Vec<TopFile>, Vec<crate::models::DuplicateGroup>, Ctx, u64)> {
     let started = Instant::now();
+    let drive = root_path.to_string();
+    let sink: Option<Arc<dyn Fn(u64, u64, &super::ScanControl) + Send + Sync>> = sink.map(|s| {
+        let cb: Arc<dyn Fn(u64, u64, &super::ScanControl) + Send + Sync> =
+            Arc::new(move |files, bytes, c: &super::ScanControl| c.emit(&drive, "traversing", files, bytes, Some(s.as_ref())));
+        cb
+    });
     let mut ctx = Ctx {
         nodes: 0, dir_count: 0, file_count: 0, total_bytes: 0, truncated: false,
         skipped: Vec::new(), type_stats: HashMap::new(), top_files: Vec::new(),
-        by_size: HashMap::new(),
+        by_size: HashMap::new(), canceled: false, control, emit: sink,
     };
     let mut root = walk(Path::new(root_path), 0, &mut ctx, max_depth, max_files)
         .unwrap_or_else(|| FileNode {
@@ -201,7 +231,7 @@ pub fn scan_walk(root_path: &str, max_depth: usize, max_files: usize, max_childr
     dups.truncate(50);
 
     let duration = started.elapsed().as_millis() as u64;
-    (root, ctx.top_files.clone(), dups, ctx, duration)
+    if ctx.canceled { None } else { Some((root, ctx.top_files.clone(), dups, ctx, duration)) }
 }
 
 pub fn take_type_stats(ctx: &Ctx) -> Vec<crate::models::TypeStat> {

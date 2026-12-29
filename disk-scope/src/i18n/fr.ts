@@ -344,6 +344,19 @@ const fr: Messages = {
   'report.auditCleanup': 'Nettoyage',
   'report.auditUndo': 'Annuler',
   'report.auditItems': 'Éléments',
+  'nav.cancelScan': 'Annuler l’analyse',
+  'status.scanCancelled': 'Analyse annulée',
+  'status.scanProgress': '{n} fichiers · {sec}s',
+  'nav.settings': 'Paramètres',
+  'settings.title': 'Paramètres',
+  'settings.desc': 'Configurez les exclusions d’analyse, la rétention des instantanés et le journal de nettoyage.',
+  'settings.baseExclude': 'Exclusions intégrées (politique partagée)',
+  'settings.exclude': 'Exclusions supplémentaires',
+  'settings.excludeHint': 'Un nom de dossier ou de fichier par ligne',
+  'settings.retention': 'Rétention des instantanés (0 = illimitée)',
+  'settings.audit': 'Enregistrer le journal de nettoyage',
+  'settings.save': 'Enregistrer',
+  'settings.saved': 'Paramètres enregistrés',
 }
 
 export default fr

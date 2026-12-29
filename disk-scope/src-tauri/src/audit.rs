@@ -9,10 +9,15 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_LOG_ENTRIES: usize = 500;
+static AUDIT_ENABLED: AtomicBool = AtomicBool::new(true);
+
+pub fn set_enabled(enabled: bool) { AUDIT_ENABLED.store(enabled, Ordering::Relaxed); }
+pub fn is_enabled() -> bool { AUDIT_ENABLED.load(Ordering::Relaxed) }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

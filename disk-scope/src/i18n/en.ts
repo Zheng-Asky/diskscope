@@ -344,6 +344,19 @@ const en: Messages = {
   'report.auditCleanup': 'Cleanup',
   'report.auditUndo': 'Undo',
   'report.auditItems': 'Items',
+  'nav.cancelScan': 'Cancel Scan',
+  'status.scanCancelled': 'Scan cancelled',
+  'status.scanProgress': '{n} files · {sec}s',
+  'nav.settings': 'Settings',
+  'settings.title': 'Settings',
+  'settings.desc': 'Configure scan exclusions, snapshot retention and cleanup audit logging.',
+  'settings.baseExclude': 'Built-in exclusions (shared policy)',
+  'settings.exclude': 'Additional exclusions',
+  'settings.excludeHint': 'One folder or file name per line',
+  'settings.retention': 'Snapshot retention (0 = unlimited)',
+  'settings.audit': 'Record cleanup audit log',
+  'settings.save': 'Save Settings',
+  'settings.saved': 'Settings saved',
 }
 
 export default en

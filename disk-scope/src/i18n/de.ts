@@ -344,6 +344,19 @@ const de: Messages = {
   'report.auditCleanup': 'Bereinigung',
   'report.auditUndo': 'Rückgängig',
   'report.auditItems': 'Elemente',
+  'nav.cancelScan': 'Scan abbrechen',
+  'status.scanCancelled': 'Scan abgebrochen',
+  'status.scanProgress': '{n} Dateien · {sec}s',
+  'nav.settings': 'Einstellungen',
+  'settings.title': 'Einstellungen',
+  'settings.desc': 'Scan-Ausschlüsse, Snapshot-Aufbewahrung und Bereinigungsprotokoll konfigurieren.',
+  'settings.baseExclude': 'Integrierte Ausschlüsse (gemeinsame Richtlinie)',
+  'settings.exclude': 'Zusätzliche Ausschlüsse',
+  'settings.excludeHint': 'Ein Ordner- oder Dateiname pro Zeile',
+  'settings.retention': 'Snapshot-Aufbewahrung (0 = unbegrenzt)',
+  'settings.audit': 'Bereinigungsprotokoll aufzeichnen',
+  'settings.save': 'Einstellungen speichern',
+  'settings.saved': 'Einstellungen gespeichert',
 }
 
 export default de

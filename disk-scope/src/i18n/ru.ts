@@ -344,6 +344,19 @@ const ru: Messages = {
   'report.auditCleanup': 'Очистка',
   'report.auditUndo': 'Отмена',
   'report.auditItems': 'Элементы',
+  'nav.cancelScan': 'Отменить сканирование',
+  'status.scanCancelled': 'Сканирование отменено',
+  'status.scanProgress': '{n} файлов · {sec}s',
+  'nav.settings': 'Настройки',
+  'settings.title': 'Настройки',
+  'settings.desc': 'Настройте исключения сканирования, хранение снимков и журнал очистки.',
+  'settings.baseExclude': 'Встроенные исключения (общая политика)',
+  'settings.exclude': 'Дополнительные исключения',
+  'settings.excludeHint': 'Одно имя папки или файла на строку',
+  'settings.retention': 'Хранение снимков (0 = без ограничений)',
+  'settings.audit': 'Вести журнал очистки',
+  'settings.save': 'Сохранить настройки',
+  'settings.saved': 'Настройки сохранены',
 }
 
 export default ru

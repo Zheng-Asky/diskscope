@@ -344,6 +344,19 @@ const zhTW: Messages = {
   'report.auditCleanup': '清理',
   'report.auditUndo': '復原',
   'report.auditItems': '項目數',
+  'nav.cancelScan': '取消掃描',
+  'status.scanCancelled': '掃描已取消',
+  'status.scanProgress': '已掃描 {n} 個檔案 · {sec}s',
+  'nav.settings': '設定',
+  'settings.title': '設定',
+  'settings.desc': '設定掃描排除規則、快照保留數與清理稽核日誌。',
+  'settings.baseExclude': '內建排除規則（共用策略）',
+  'settings.exclude': '自訂排除規則',
+  'settings.excludeHint': '每行一個資料夾或檔案名稱',
+  'settings.retention': '快照保留數（0 = 不限制）',
+  'settings.audit': '記錄清理稽核日誌',
+  'settings.save': '儲存設定',
+  'settings.saved': '設定已儲存',
 }
 
 export default zhTW

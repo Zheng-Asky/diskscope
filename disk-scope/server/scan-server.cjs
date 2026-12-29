@@ -7,6 +7,7 @@ const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
+const zlib = require('node:zlib')
 const { listDrives, scanDrive } = require('./scan-engine.cjs')
 const policy = require('../shared/policy.json')
 
@@ -40,6 +41,11 @@ const LOCAL_TOKEN = loadOrCreateToken()
 
 function ensureSnapshotDir() {
   if (!fs.existsSync(SNAPSHOT_DIR)) fs.mkdirSync(SNAPSHOT_DIR, { recursive: true })
+}
+
+function readSnapshotFile(file) {
+  const raw = fs.readFileSync(file)
+  return JSON.parse(file.endsWith('.gz') ? zlib.gunzipSync(raw) : raw)
 }
 
 function isLocalOrigin(origin) {
@@ -220,11 +226,12 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/snapshots' && req.method === 'GET') {
       ensureSnapshotDir()
-      const files = fs.readdirSync(SNAPSHOT_DIR).filter((f) => f.endsWith('.json'))
+      const files = fs.readdirSync(SNAPSHOT_DIR).filter((f) => f.endsWith('.json.gz') || f.endsWith('.json'))
       const items = files.map((f) => {
         try {
-          const data = JSON.parse(fs.readFileSync(path.join(SNAPSHOT_DIR, f), 'utf8'))
-          return { id: data.id || f.replace(/\.json$/, ''), name: data.name, createdAt: data.createdAt, drive: data.result?.meta?.drive, result: data.result }
+          const data = readSnapshotFile(path.join(SNAPSHOT_DIR, f))
+          const id = data.id || f.replace(/\.json\.gz$/, '').replace(/\.json$/, '')
+          return { id, name: data.name, createdAt: data.createdAt, drive: data.result?.meta?.drive, result: data.result }
         } catch (_) { return null }
       }).filter(Boolean).sort((a, b) => b.createdAt - a.createdAt)
       return json(req, res, 200, { snapshots: items })
@@ -245,16 +252,19 @@ const server = http.createServer(async (req, res) => {
         createdAt: Date.now(),
         result: body.result,
       }
-      fs.writeFileSync(path.join(SNAPSHOT_DIR, `${id}.json`), JSON.stringify(payload))
+      fs.writeFileSync(path.join(SNAPSHOT_DIR, `${id}.json.gz`), zlib.gzipSync(Buffer.from(JSON.stringify(payload))))
       return json(req, res, 200, { ok: true, id })
     }
 
     if (url.pathname === '/api/snapshots/load' && req.method === 'POST') {
       const body = await readBody(req, res)
       if (!body) return
-      const file = path.join(SNAPSHOT_DIR, `${String(body.id || '').replace(/[^\w-]/g, '')}.json`)
+      const id = String(body.id || '').replace(/[^\w-]/g, '')
+      const gz = path.join(SNAPSHOT_DIR, `${id}.json.gz`)
+      const plain = path.join(SNAPSHOT_DIR, `${id}.json`)
+      const file = fs.existsSync(gz) ? gz : plain
       if (!fs.existsSync(file)) return json(req, res, 404, { error: 'Snapshot not found' })
-      return json(req, res, 200, JSON.parse(fs.readFileSync(file, 'utf8')))
+      return json(req, res, 200, readSnapshotFile(file))
     }
 
     if (url.pathname === '/api/snapshots/delete' && req.method === 'POST') {
@@ -262,7 +272,9 @@ const server = http.createServer(async (req, res) => {
       if (!body) return
       const id = String(body.id || '').replace(/[^\w-]/g, '')
       if (!id) return json(req, res, 400, { error: 'Invalid snapshot ID' })
-      const file = path.join(SNAPSHOT_DIR, `${id}.json`)
+      const gz = path.join(SNAPSHOT_DIR, `${id}.json.gz`)
+      const plain = path.join(SNAPSHOT_DIR, `${id}.json`)
+      const file = fs.existsSync(gz) ? gz : plain
       if (!fs.existsSync(file)) return json(req, res, 200, { ok: true, deleted: false })
       fs.unlinkSync(file)
       return json(req, res, 200, { ok: true, deleted: true })
@@ -273,8 +285,11 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req, res)
       if (!body) return
       const load = (id) => {
-        const file = path.join(SNAPSHOT_DIR, `${String(id || '').replace(/[^\w-]/g, '')}.json`)
-        return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).result : null
+        const clean = String(id || '').replace(/[^\w-]/g, '')
+        const gz = path.join(SNAPSHOT_DIR, `${clean}.json.gz`)
+        const plain = path.join(SNAPSHOT_DIR, `${clean}.json`)
+        const file = fs.existsSync(gz) ? gz : plain
+        return fs.existsSync(file) ? readSnapshotFile(file).result : null
       }
       const a = load(body.a)
       const b = body.result || load(body.b)

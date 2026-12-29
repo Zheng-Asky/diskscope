@@ -6,7 +6,7 @@
 //! and TypeScript UI cannot drift apart.
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +25,7 @@ pub(crate) struct Policy {
 
 static POLICY: OnceLock<Policy> = OnceLock::new();
 static EXCLUDE_SET: OnceLock<HashSet<String>> = OnceLock::new();
+static USER_EXCLUDED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static EXT_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 pub(crate) fn policy() -> &'static Policy {
@@ -34,8 +35,18 @@ pub(crate) fn policy() -> &'static Policy {
     })
 }
 
-pub(crate) fn excluded() -> &'static HashSet<String> {
-    EXCLUDE_SET.get_or_init(|| policy().exclude.iter().map(|s| s.to_lowercase()).collect())
+pub(crate) fn set_user_excluded(names: &[String]) {
+    let set = USER_EXCLUDED.get_or_init(|| Mutex::new(HashSet::new()));
+    if let Ok(mut g) = set.lock() {
+        *g = names.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
+    }
+}
+
+pub(crate) fn is_excluded(lower_name: &str) -> bool {
+    let base = EXCLUDE_SET.get_or_init(|| policy().exclude.iter().map(|s| s.to_lowercase()).collect());
+    if base.contains(lower_name) { return true }
+    USER_EXCLUDED.get_or_init(|| Mutex::new(HashSet::new()))
+        .lock().map(|g| g.contains(lower_name)).unwrap_or(false)
 }
 
 pub(crate) fn category_for_ext(ext: &str) -> Option<&'static str> {

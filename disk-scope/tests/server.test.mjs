@@ -84,6 +84,7 @@ try {
   // Save / load / delete a snapshot.
   const saved = await api('/api/snapshots', { method: 'POST', body: JSON.stringify({ name: 'e2e', result: scan.body }) })
   assert.equal(saved.status, 200)
+  assert.ok(requireCjs('node:fs').existsSync(path.join(snapDir, `${saved.body.id}.json.gz`)), 'snapshot must be gzip-compressed')
   const loaded = await api('/api/snapshots/load', { method: 'POST', body: JSON.stringify({ id: saved.body.id }) })
   assert.equal(loaded.status, 200)
   assert.equal(loaded.body.name, 'e2e')

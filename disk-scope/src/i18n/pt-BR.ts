@@ -344,6 +344,19 @@ const ptBR: Messages = {
   'report.auditCleanup': 'Limpeza',
   'report.auditUndo': 'Desfazer',
   'report.auditItems': 'Itens',
+  'nav.cancelScan': 'Cancelar verificação',
+  'status.scanCancelled': 'Verificação cancelada',
+  'status.scanProgress': '{n} arquivos · {sec}s',
+  'nav.settings': 'Configurações',
+  'settings.title': 'Configurações',
+  'settings.desc': 'Configure exclusões de verificação, retenção de snapshots e registro de limpeza.',
+  'settings.baseExclude': 'Exclusões integradas (política compartilhada)',
+  'settings.exclude': 'Exclusões adicionais',
+  'settings.excludeHint': 'Um nome de pasta ou arquivo por linha',
+  'settings.retention': 'Retenção de snapshots (0 = ilimitada)',
+  'settings.audit': 'Registrar auditoria de limpeza',
+  'settings.save': 'Salvar configurações',
+  'settings.saved': 'Configurações salvas',
 }
 
 export default ptBR

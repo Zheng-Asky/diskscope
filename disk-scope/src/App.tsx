@@ -20,6 +20,7 @@ import GovernancePanel from './components/GovernancePanel'
 import SmartFolders, { loadSmartFolders, saveSmartFolders, type SmartFolder } from './components/SmartFolders'
 import TrendPanel from './components/TrendPanel'
 import SchedulePanel from './components/SchedulePanel'
+import SettingsPanel from './components/SettingsPanel'
 
 type ViewMode = 'treemap' | 'sunburst' | 'block'
 
@@ -48,6 +49,7 @@ export default function App() {
   // Cache scan results by drive: switching drives restores the cached result instantly; unscanned drives show the initial state
   const resultCache = useRef<Record<string, ScanResult>>({})
   const [scanning, setScanning] = useState(false)
+  const [scanProgress, setScanProgress] = useState<{ phase: string; files: number; bytes: number; elapsedMs: number } | null>(null)
   const scanningRef = useRef(false)
   scanningRef.current = scanning
   const [error, setError] = useState('')
@@ -91,6 +93,7 @@ export default function App() {
   const [showReport, setShowReport] = useState(false)
   const [showTrend, setShowTrend] = useState(false)
   const [showSchedule, setShowSchedule] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   const [showGovernance, setShowGovernance] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
@@ -188,9 +191,11 @@ export default function App() {
       }
     }
 
-    setScanning(true); setError(''); setDiff(null); setHoverPath(null); setHoverCategory(null)
+    setScanning(true); setScanProgress(null); setError(''); setDiff(null); setHoverPath(null); setHoverCategory(null)
     try {
-      const data = await api.scan(d)
+      const data = await api.scanAsync(d, (p) => setScanProgress({
+        phase: p.phase, files: p.files, bytes: p.bytes, elapsedMs: p.elapsedMs,
+      }), () => notify(t('status.scanCancelled')))
       resultCache.current[d] = data
       setResult(data)
       setCurrent(data.root)
@@ -200,9 +205,9 @@ export default function App() {
       setCriteria({ ...EMPTY_CRITERIA }); setQuery('')
       notify(t('status.scanDone', { n: data.meta.fileCount.toLocaleString(), sec: (data.meta.durationMs / 1000).toFixed(1) }))
     } catch (e) {
-      setError((e as Error).message)
+      if ((e as Error).message !== 'SCAN_CANCELLED') setError((e as Error).message)
     } finally {
-      setScanning(false)
+      setScanning(false); setScanProgress(null)
     }
   }, [drive, scanning, notify, t])
 
@@ -284,7 +289,7 @@ export default function App() {
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && undoCount > 0 &&
-          !showTrend && !showGovernance && !showReport && !showSchedule && !showCleanup && !showHelp) {
+          !showTrend && !showGovernance && !showReport && !showSchedule && !showSettings && !showCleanup && !showHelp) {
         e.preventDefault()
         void doUndo()
         return
@@ -295,13 +300,13 @@ export default function App() {
         if (snapMenu) { setSnapMenu(null); return }
         if (showHelp) { setShowHelp(false); return }
         // A modal handles its own Escape; do not also navigate up in the background view.
-        if (showTrend || showGovernance || showReport || showSchedule || showCleanup) return
+        if (showTrend || showGovernance || showReport || showSchedule || showSettings || showCleanup) return
         goUp()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showCleanup, showHelp, undoCount, doUndo])
+  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showSettings, showCleanup, showHelp, undoCount, doUndo])
 
   const saveSnapshot = async () => {
     if (!result) return notify(t('side.scanFirst'))
@@ -493,6 +498,7 @@ export default function App() {
           <button className="btn" onClick={() => setShowReport(true)} disabled={!result}>{t('nav.report')}</button>
           <button className="btn" onClick={() => setShowTrend(true)}>{t('nav.trend')}</button>
           <button className="btn" onClick={() => setShowSchedule(true)}>{t('nav.schedule')}</button>
+          <button className="btn" onClick={() => setShowSettings(true)}>{t('nav.settings')}</button>
           <button className="btn cleanup-entry" onClick={() => setShowCleanup(true)}>
             {t('nav.cleanupList')}{selectedCount > 0 && <span className="badge-count">{selectedCount}</span>}
           </button>
@@ -661,7 +667,20 @@ export default function App() {
                 selectedId={selected?.id} hoverPath={hoverPath} onHoverPath={onHoverPath}
                 onCleanup={(n) => addCleanup([n])} />
             )}
-            {scanning && result && <div className="scanning-overlay">{t('view.scanning')}</div>}
+            {scanning && (
+              <div className="scanning-overlay">
+                <span>{t('view.scanning')}</span>
+                {scanProgress && (
+                  <span className="scan-progress-text">
+                    {t('status.scanProgress', {
+                      n: scanProgress.files.toLocaleString(),
+                      sec: (scanProgress.elapsedMs / 1000).toFixed(1),
+                    })}
+                  </span>
+                )}
+                <button className="btn btn-sm" onClick={() => void api.cancelScan()}>{t('nav.cancelScan')}</button>
+              </div>
+            )}
           </div>
 
           <div className="lower-area">
@@ -737,6 +756,10 @@ export default function App() {
       {showSchedule && (
         <SchedulePanel drives={drives} drive={drive} onClose={() => setShowSchedule(false)}
           onScheduled={(msg) => notify(msg)} />
+      )}
+
+      {showSettings && (
+        <SettingsPanel onClose={() => setShowSettings(false)} onSaved={notify} />
       )}
 
       {showHelp && (

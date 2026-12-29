@@ -5,7 +5,51 @@ pub mod mft;
 pub mod walker;
 
 use crate::models::*;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub drive: String,
+    pub phase: String,
+    pub files: u64,
+    pub bytes: u64,
+    pub elapsed_ms: u64,
+}
+
+/// Progress/cancellation state shared by a single foreground or background scan.
+pub struct ScanControl {
+    pub cancel: AtomicBool,
+    pub started: std::time::Instant,
+    last_emit_ms: std::sync::atomic::AtomicU64,
+}
+
+impl ScanControl {
+    pub fn new() -> Self {
+        Self {
+            cancel: AtomicBool::new(false),
+            started: std::time::Instant::now(),
+            last_emit_ms: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+    pub fn canceled(&self) -> bool { self.cancel.load(Ordering::Relaxed) }
+    pub fn request_cancel(&self) { self.cancel.store(true, Ordering::Relaxed) }
+    pub fn elapsed_ms(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
+    /// Throttle progress events to once every 150 ms.
+    pub fn emit(&self, drive: &str, phase: &str, files: u64, bytes: u64,
+                sink: Option<&(dyn Fn(ScanProgress) + Send + Sync)>) {
+        let now = self.elapsed_ms();
+        let prev = self.last_emit_ms.load(Ordering::Relaxed);
+        if now >= prev + 150 && self.last_emit_ms.compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+            if let Some(f) = sink {
+                f(ScanProgress { drive: drive.into(), phase: phase.into(), files, bytes, elapsed_ms: now });
+            }
+        }
+    }
+}
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -32,13 +76,45 @@ pub(crate) fn make_virtual_node(path: &str, rest: Vec<FileNode>) -> FileNode {
     }
 }
 
-/// Main scan entry: try MFT direct read first, fall back to recursive traversal on failure
+/// Main scan entry: try MFT direct read first, fall back to recursive traversal on failure.
 pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize) -> ScanResult {
+    scan_with_progress(drive, max_depth, max_files, max_children, None, None)
+        .unwrap_or_else(|| empty_result(&drive_root(drive)))
+}
+
+fn empty_result(drive: &str) -> ScanResult {
+    ScanResult {
+        meta: ScanMeta {
+            drive: drive.into(), scanned_at: now_ms(), duration_ms: 0,
+            file_count: 0, dir_count: 0, total_bytes: 0, truncated: false,
+            skipped: Vec::new(), engine: "Cancelled".into(),
+        },
+        root: FileNode {
+            id: drive.into(), name: drive.into(), path: drive.into(),
+            node_type: "dir".into(), size: 0, total: 0, file_count: 0, mtime: 0,
+            category: FileCategory::Other, children: Some(Vec::new()),
+        },
+        type_stats: Vec::new(), top_files: Vec::new(), duplicate_groups: Vec::new(),
+    }
+}
+
+/// Scan with optional throttled progress reporting and cancellation. Returns None when cancelled.
+pub type ProgressSink = Arc<dyn Fn(ScanProgress) + Send + Sync>;
+
+pub fn scan_with_progress(
+    drive: &str, max_depth: usize, max_files: usize, max_children: usize,
+    sink: Option<ProgressSink>, control: Option<Arc<ScanControl>>,
+) -> Option<ScanResult> {
     let drive = drive_root(drive);
-    let mft_result = mft::scan_mft(&drive, max_files, max_depth, max_children);
+    if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
+    let emit = |phase: &str, files: u64, bytes: u64| {
+        if let Some(c) = &control { c.emit(&drive, phase, files, bytes, sink.as_deref()) }
+    };
+    let mft_result = mft::scan_mft_control(&drive, max_files, max_depth, max_children, control.clone(), &emit);
 
     match mft_result {
         Ok(out) => {
+            if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
             // MFT succeeded: recompute category stats from the tree
             fn collect(n: &FileNode, m: &mut std::collections::HashMap<FileCategory, (u64, u64)>) {
                 if n.node_type == "file" {
@@ -53,8 +129,9 @@ pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize
                 .map(|(category, (bytes, count))| TypeStat { category, bytes, count })
                 .collect();
             type_stats.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+            emit("building-tree", out.file_count, out.root.total);
 
-            ScanResult {
+            Some(ScanResult {
                 meta: ScanMeta {
                     drive: drive.clone(), scanned_at: now_ms(), duration_ms: out.duration_ms,
                     file_count: out.file_count, dir_count: out.dir_count,
@@ -63,14 +140,15 @@ pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize
                 },
                 root: out.root, type_stats, top_files: out.top_files,
                 duplicate_groups: out.duplicate_groups,
-            }
+            })
         }
         Err(_mft_err) => {
+            if control.as_ref().map(|c| c.canceled()).unwrap_or(false) { return None }
             // Fallback: recursive traversal
             let (root, top_files, duplicate_groups, ctx, duration) =
-                walker::scan_walk(&drive, max_depth, max_files, max_children);
+                walker::scan_walk_control(&drive, max_depth, max_files, max_children, control, sink)?;
             let type_stats = walker::take_type_stats(&ctx);
-            ScanResult {
+            Some(ScanResult {
                 meta: ScanMeta {
                     drive: drive.clone(), scanned_at: now_ms(), duration_ms: duration,
                     file_count: ctx.file_count, dir_count: ctx.dir_count,
@@ -79,7 +157,7 @@ pub fn scan(drive: &str, max_depth: usize, max_files: usize, max_children: usize
                     engine: "Recursive traversal (fallback)".into(),
                 },
                 root, type_stats, top_files, duplicate_groups,
-            }
+            })
         }
     }
 }

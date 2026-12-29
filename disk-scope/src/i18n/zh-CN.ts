@@ -343,6 +343,19 @@ export const zhCN = {
   'report.auditCleanup': '清理',
   'report.auditUndo': '撤销',
   'report.auditItems': '项目数',
+  'nav.cancelScan': '取消扫描',
+  'status.scanCancelled': '扫描已取消',
+  'status.scanProgress': '已扫描 {n} 个文件 · {sec}s',
+  'nav.settings': '设置',
+  'settings.title': '设置',
+  'settings.desc': '配置扫描排除规则、快照保留数与清理审计日志。',
+  'settings.baseExclude': '内置排除规则（共享策略）',
+  'settings.exclude': '自定义排除规则',
+  'settings.excludeHint': '每行一个目录名或文件名',
+  'settings.retention': '快照保留数（0 = 不限制）',
+  'settings.audit': '记录清理审计日志',
+  'settings.save': '保存设置',
+  'settings.saved': '设置已保存',
 } as const
 
 export type MessageKey = keyof typeof zhCN
