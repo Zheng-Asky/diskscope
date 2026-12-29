@@ -377,6 +377,14 @@ const zhTW: Messages = {
   'settings.tempExtensions': '附加暫存檔副檔名',
   'settings.tempHint': '以逗號分隔，例如 .bak, .crdownload',
   'settings.rescanHint': '彙總閾值已變更，重新掃描後生效',
+  'side.readOnly': '網路位置與雲端資料夾為唯讀來源，無法執行清理',
+  'side.kindNet': '網路',
+  'side.kindCloud': '雲端',
+  'settings.uncRoots': 'UNC 網路共用（\\伺服器\共用名）',
+  'settings.uncHint': '每行一個，例如 \\nas\media',
+  'settings.cloudRoots': '雲端同步資料夾（本機路徑）',
+  'settings.cloudHint': '每行一個，例如 C://Users//zheng//OneDrive',
+  'settings.readOnlyNote': '網路位置與雲端僅供掃描；為保護遠端資料，已停用刪除與內容雜湊讀取。',
 }
 
 export default zhTW

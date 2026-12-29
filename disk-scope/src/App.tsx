@@ -197,8 +197,11 @@ export default function App() {
     // Keep the selected drive and the scan result in sync when an explicit target drive is passed.
     if (d !== driveRef.current) { driveRef.current = d; setDrive(d) }
 
-    // On-demand elevation: for the Tauri desktop build as a non-admin, Scan triggers one UAC prompt and restarts
-    if ('__TAURI_INTERNALS__' in window) {
+    // On-demand elevation: for the Tauri desktop build as a non-admin, Scan triggers one UAC prompt and restarts.
+    // UNC shares and cloud folders are read-only sources and never require elevation.
+    const sourceKind = drives.find((x) => x.name.toLowerCase() === d.toLowerCase())?.kind
+      || (d.startsWith('\\\\') ? 'unc' : 'local')
+    if ('__TAURI_INTERNALS__' in window && sourceKind === 'local') {
       const admin = await api.isAdmin().catch(() => false)
       if (!admin) {
         try {
@@ -231,7 +234,7 @@ export default function App() {
     } finally {
       setScanning(false); setScanProgress(null)
     }
-  }, [drive, scanning, notify, t])
+  }, [drive, drives, scanning, notify, t])
 
   // Automatically trigger a scan after an elevated restart once drive is ready
   useEffect(() => {
@@ -421,6 +424,11 @@ export default function App() {
   // Virtual "Other N items" nodes represent aggregated children and are never deletable.
   const RISK_BATCH = 200
   const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string; nodeType?: FileNode['type'] }[]) => {
+    const sourceKind = drives.find((x) => x.name.toLowerCase() === drive.toLowerCase())?.kind
+    if (sourceKind === 'unc' || sourceKind === 'cloud') {
+      notify(t('side.readOnly'))
+      return
+    }
     const candidates = items.filter((n) => n.nodeType !== 'virtual' && !n.path.includes('__others__'))
     if (candidates.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
     // Synchronous dedupe via a ref keeps rapid successive adds race-free.
@@ -444,7 +452,7 @@ export default function App() {
         setCleanupItems((prev) => prev.map((it) => patch.has(it.path) ? { ...it, risk: patch.get(it.path)! } : it))
       }
     })()
-  }, [notify, t])
+  }, [drive, drives, notify, t])
 
   const addCleanup = useCallback((nodes: FileNode[]) => {
     addCleanupItems(nodes.filter((n) => n.type !== 'virtual')
@@ -498,7 +506,7 @@ export default function App() {
 
   const usedBytes = result?.meta.totalBytes || 0
   const driveInfo = drives.find((d) => d.name === drive)
-  const volumePct = driveInfo ? ((driveInfo.total - driveInfo.free) / driveInfo.total) * 100 : 0
+  const volumePct = driveInfo && driveInfo.total > 0 ? ((driveInfo.total - driveInfo.free) / driveInfo.total) * 100 : 0
   const selectedCount = cleanupItems.filter((i) => i.risk === 'safe').length
   const diffLabels: Record<DiffEntry['kind'], MessageKey> = {
     added: 'diff.added', grown: 'diff.grown', shrunk: 'diff.shrunk', removed: 'diff.removed',
@@ -514,7 +522,10 @@ export default function App() {
         </div>
         <select className="drive-select" value={drive} onChange={(e) => switchDrive(e.target.value)} disabled={scanning}>
           {drives.length === 0 && <option value="">{t('nav.noDrive')}</option>}
-          {drives.map((d) => <option key={d.name} value={d.name}>{d.name} · {formatBytes(d.total - d.free)} / {formatBytes(d.total)}</option>)}
+          {drives.map((d) => <option key={d.name} value={d.name}>
+            {d.kind === 'unc' ? `[${t('side.kindNet')}] ` : d.kind === 'cloud' ? `[${t('side.kindCloud')}] ` : ''}
+            {d.name}{d.total > 0 ? ` · ${formatBytes(d.total - d.free)} / ${formatBytes(d.total)}` : ''}
+          </option>)}
         </select>
         <div className="search-wrap">
           <input ref={searchRef} value={query}
@@ -551,8 +562,13 @@ export default function App() {
               <button key={d.name} className={`side-item ${drive === d.name ? 'active' : ''}`}
                 onClick={() => switchDrive(d.name)} disabled={scanning}
                 title={resultCache.current[d.name] ? `${d.name} · ${t('side.scanned')}` : `${d.name} · ${t('side.unscanned')}`}>
-                <span className="side-dot c-series-1" /><span>{d.name}</span>
-                <span className="side-sub">{((d.total - d.free) / d.total * 100).toFixed(0)}%</span>
+                <span className={`side-dot c-series-${d.kind === 'cloud' ? 2 : d.kind === 'unc' ? 4 : 1}`} />
+                <span className="side-name" title={d.name}>
+                  {d.kind === 'unc' && <i className="side-kind">{t('side.kindNet')}</i>}
+                  {d.kind === 'cloud' && <i className="side-kind">{t('side.kindCloud')}</i>}
+                  {d.name}
+                </span>
+                <span className="side-sub">{d.total > 0 ? `${((d.total - d.free) / d.total * 100).toFixed(0)}%` : '—'}</span>
                 {resultCache.current[d.name] && <span className="side-scanned" title={t('side.scannedMark')}>✓</span>}
               </button>
             ))}
@@ -807,6 +823,7 @@ export default function App() {
         <SettingsPanel onClose={() => setShowSettings(false)} onSaved={notify}
           onApplied={(next) => {
             setSettings(next)
+            void loadDrives()
             if (next.minNodeSize !== settings.minNodeSize && result) notify(t('settings.rescanHint'))
           }} />
       )}

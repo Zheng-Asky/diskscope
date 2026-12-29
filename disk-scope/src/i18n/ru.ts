@@ -377,6 +377,14 @@ const ru: Messages = {
   'settings.tempExtensions': 'Доп. расширения временных файлов',
   'settings.tempHint': 'Через запятую, напр. .bak, .crdownload',
   'settings.rescanHint': 'Порог изменён; выполните повторное сканирование',
+  'side.readOnly': 'Сетевые папки и облачные каталоги доступны только для чтения; очистка отключена',
+  'side.kindNet': 'СЕТЬ',
+  'side.kindCloud': 'ОБЛАКО',
+  'settings.uncRoots': 'UNC-ресурсы (\\сервер\ресурс)',
+  'settings.uncHint': 'По одному на строку, напр. \\nas\media',
+  'settings.cloudRoots': 'Папки облачной синхронизации (локальные пути)',
+  'settings.cloudHint': 'По одному на строку, напр. C://Users//me//OneDrive',
+  'settings.readOnlyNote': 'Сетевые и облачные источники доступны только для сканирования; удаление и хеширование заблокированы для защиты удалённых данных.',
 }
 
 export default ru

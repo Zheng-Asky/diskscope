@@ -67,6 +67,9 @@ pub struct DriveInfo {
     pub label: String,
     pub total: u64,
     pub free: u64,
+    /// "local" | "unc" | "cloud" (absent in older clients)
+    #[serde(default)]
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

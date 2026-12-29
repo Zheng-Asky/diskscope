@@ -14,11 +14,14 @@ export interface AppSettings {
   agingDays: number
   minNodeSize: number
   tempExtensions: string[]
+  uncRoots: string[]
+  cloudRoots: string[]
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   exclude: [], snapshotRetention: 50, auditLogEnabled: true,
   theme: 'dark', agingDays: 180, minNodeSize: 0, tempExtensions: [],
+  uncRoots: [], cloudRoots: [],
 }
 
 // Dual mode: Tauri desktop uses IPC invoke; browser dev mode uses HTTP
@@ -47,6 +50,13 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
+function localCloudRoots(): string[] {
+  try {
+    const s = JSON.parse(localStorage.getItem('diskscope.settings') || '{}')
+    return Array.isArray(s.cloudRoots) ? s.cloudRoots : []
+  } catch { return [] }
+}
+
 function checkRiskLocal(path: string): 'safe' | 'protected' {
   const s = path.trim().replace(/\//g, '\\')
   if (!/^[A-Za-z]:\\/.test(s)) return 'protected'
@@ -58,6 +68,10 @@ function checkRiskLocal(path: string): 'safe' | 'protected' {
   }
   const lower = stack.join('\\').toLowerCase()
   if (!/^[a-z]:\\/.test(lower) || lower.length <= 3) return 'protected'
+  for (const r of localCloudRoots()) {
+    const norm = String(r).trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+    if (norm.length > 3 && (lower === norm || lower.startsWith(`${norm}\\`))) return 'protected'
+  }
   const parts = lower.slice(3).split('\\').filter(Boolean)
   const first = parts[0]
   if (first && (policy.protectedTrees as string[]).includes(first)) return 'protected'

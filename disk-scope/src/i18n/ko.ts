@@ -377,6 +377,14 @@ const ko: Messages = {
   'settings.tempExtensions': '추가 임시 파일 확장자',
   'settings.tempHint': '쉼표로 구분 (예: .bak, .crdownload)',
   'settings.rescanHint': '기준이 변경되었습니다. 다시 검사하여 적용하세요',
+  'side.readOnly': '네트워크 공유와 클라우드 폴더는 읽기 전용이며 정리가 비활성화됩니다',
+  'side.kindNet': 'NET',
+  'side.kindCloud': 'CLOUD',
+  'settings.uncRoots': 'UNC 네트워크 공유 (\\서버\공유)',
+  'settings.uncHint': '한 줄에 하나 (예: \\nas\media)',
+  'settings.cloudRoots': '클라우드 동기화 폴더 (로컬 경로)',
+  'settings.cloudHint': '한 줄에 하나 (예: C://Users//me//OneDrive)',
+  'settings.readOnlyNote': '네트워크/클라우드 원본은 검사만 지원합니다. 원격 데이터 보호를 위해 삭제와 해시 읽기가 차단됩니다.',
 }
 
 export default ko

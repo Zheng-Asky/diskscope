@@ -99,13 +99,29 @@ pub fn get_pending_scan(state: State<'_, PendingScan>) -> Option<String> {
 
 /// Restart self as administrator and automatically scan the specified drive
 /// Triggers one system UAC prompt; on success the current process exits and the elevated process takes over
-/// Validate a drive letter argument (e.g. "C:" or "C:\") before passing it to a shell command.
-fn validate_drive(drive: &str) -> Result<String, String> {
+/// Validate a data source: local drive letter ("C:"), registered UNC share, or cloud folder.
+/// Only local drive letters are accepted for elevated restart (`--scan`).
+pub(crate) fn validate_drive(drive: &str) -> Result<String, String> {
     let b = drive.trim().as_bytes();
     if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
         return Ok(format!("{}:", (b[0] as char).to_ascii_uppercase()));
     }
-    Err("Invalid drive letter (expected e.g. C:)".into())
+    let lower = drive.trim().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
+    let settings = crate::settings::load();
+    if lower.starts_with(r"\\") {
+        if let Ok(norm) = crate::settings::normalize_unc_root(&lower) {
+            if settings.unc_roots.iter().any(|r| r.eq_ignore_ascii_case(&norm)) {
+                return Ok(norm);
+            }
+        }
+        return Err("UNC share is not registered in Settings".into());
+    }
+    if let Ok(norm) = crate::settings::normalize_cloud_root(&lower) {
+        if settings.cloud_roots.iter().any(|r| r.eq_ignore_ascii_case(&norm)) {
+            return Ok(norm);
+        }
+    }
+    Err("Invalid drive or unregistered network/cloud source".into())
 }
 
 #[tauri::command]
@@ -212,7 +228,8 @@ pub fn scan_drive_async(
 }
 
 #[tauri::command]
-pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> ScanResult {
+pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usize>, max_children: Option<usize>) -> Result<ScanResult, String> {
+    let drive = validate_drive(&drive)?;
     // Bound IPC parameters so a malformed request cannot trigger unbounded work or memory use.
     let res = engine::scan(
         &drive,
@@ -223,7 +240,7 @@ pub fn scan_drive(drive: String, max_depth: Option<usize>, max_files: Option<usi
     if res.meta.drive.len() >= 2 {
         authorize_drive(&res.meta.drive);
     }
-    res
+    Ok(res)
 }
 
 /// Write a snapshot as gzip-compressed JSON; legacy plain `.json` files stay readable.
@@ -601,7 +618,17 @@ pub fn get_settings() -> crate::settings::AppSettings {
 }
 
 #[tauri::command]
-pub fn save_settings(settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
+pub fn save_settings(mut settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
+    // Keep only well-formed, deduplicated UNC/cloud roots (case-insensitive).
+    let mut seen = std::collections::HashSet::new();
+    settings.unc_roots = settings.unc_roots.iter()
+        .filter_map(|s| crate::settings::normalize_unc_root(s).ok())
+        .filter(|s| seen.insert(s.to_ascii_lowercase()))
+        .collect();
+    settings.cloud_roots = settings.cloud_roots.iter()
+        .filter_map(|s| crate::settings::normalize_cloud_root(s).ok())
+        .filter(|s| seen.insert(s.to_ascii_lowercase()))
+        .collect();
     crate::settings::save(&settings)?;
     prune_snapshots(settings.snapshot_retention);
     Ok(settings)

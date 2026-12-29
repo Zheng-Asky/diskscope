@@ -107,6 +107,18 @@ try {
   rmSync(tmpDir, { recursive: true, force: true })
 }
 
+// Phase 3: browser-mode risk check must also protect registered cloud folders and UNC paths.
+globalThis.localStorage = {
+  getItem: () => JSON.stringify({ cloudRoots: ['C:\\Users\\Alice\\OneDrive'], uncRoots: [] }),
+}
+const netRisks = await M.api.checkRiskBatch([
+  '\\\\nas\\media\\movie.mkv',
+  'C:\\Users\\Alice\\OneDrive\\docs\\a.docx',
+  'C:\\Users\\Alice\\Documents\\a.docx',
+])
+assert.deepEqual(netRisks, ['protected', 'protected', 'safe'])
+delete globalThis.localStorage
+
 // Phase 2: JSON report and report templates.
 const diff = [{ path: 'C:\\a.txt', name: 'a.txt', kind: 'added', delta: 2048, before: 0, after: 2048 }]
 const json = JSON.parse(M.generateJsonReport(result, diff))

@@ -377,6 +377,14 @@ const de: Messages = {
   'settings.tempExtensions': 'Zusätzliche Temp-Erweiterungen',
   'settings.tempHint': 'Kommagetrennt, z. B. .bak, .crdownload',
   'settings.rescanHint': 'Schwellwert geändert; erneut scannen zum Anwenden',
+  'side.readOnly': 'Netzwerkfreigaben und Cloud-Ordner sind schreibgeschützt; Bereinigung ist deaktiviert',
+  'side.kindNet': 'NETZ',
+  'side.kindCloud': 'CLOUD',
+  'settings.uncRoots': 'UNC-Netzwerkfreigaben (\\Server\Freigabe)',
+  'settings.uncHint': 'Eine pro Zeile, z. B. \\nas\media',
+  'settings.cloudRoots': 'Cloud-Sync-Ordner (lokale Pfade)',
+  'settings.cloudHint': 'Einer pro Zeile, z. B. C://Users//me//OneDrive',
+  'settings.readOnlyNote': 'Netzwerk- und Cloud-Quellen sind nur lesbar; Löschen und Hashing sind zum Schutz entfernter Daten blockiert.',
 }
 
 export default de

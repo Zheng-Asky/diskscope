@@ -99,15 +99,32 @@ function readBody(req, res) {
   })
 }
 
+const ENV_ROOTS = (name) => new Set(
+  String(process.env[name] || '').split(/[\r\n,]+/)
+    .map((x) => x.trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase())
+    .filter(Boolean)
+)
+const UNC_ROOTS = ENV_ROOTS('DISKSCOPE_UNC_ROOTS')
+const CLOUD_ROOTS = ENV_ROOTS('DISKSCOPE_CLOUD_ROOTS')
+
 function driveRoot(drive) {
-  const s = String(drive || '').trim().replace(/\//g, '\\')
-  const m = s.match(/^([A-Za-z]):/)
-  return m ? `${m[1].toLowerCase()}:\\` : ''
+  const s = String(drive || '').trim().replace(/\//g, '\\').replace(/\\+$/, '')
+  const lower = s.toLowerCase()
+  if (UNC_ROOTS.has(lower)) return `${lower}\\`
+  if (CLOUD_ROOTS.has(lower)) return `${lower}\\`
+  const m = s.match(/^([A-Za-z]):(\\.*)?$/)
+  if (m) return m[2] ? `${lower}\\` : `${m[1].toLowerCase()}:\\`
+  return ''
 }
 
 function addAllowedRoot(drive) {
   const root = driveRoot(drive)
-  if (root) allowedRoots.add(root)
+  // Only local paths outside registered cloud folders authorize hash reads; UNC stays read-only.
+  if (!root || !/^[a-z]:\\/.test(root)) return
+  for (const r of CLOUD_ROOTS) {
+    if (root === r || root.startsWith(`${r}\\`)) return
+  }
+  allowedRoots.add(root)
 }
 
 // Reject junctions / symlinks on any path component, matching src-tauri/src/cleanup.rs.
@@ -131,6 +148,9 @@ function isAuthorizedPath(p) {
   if (typeof p !== 'string' || !p) return false
   const normalized = path.win32.resolve(p).toLowerCase()
   if (!/^[a-z]:\\/.test(normalized)) return false
+  for (const r of CLOUD_ROOTS) {
+    if (normalized === r || normalized.startsWith(`${r}\\`)) return false
+  }
   let inRoot = false
   for (const root of allowedRoots) {
     if (normalized === root.slice(0, -1) || normalized.startsWith(root)) { inRoot = true; break }

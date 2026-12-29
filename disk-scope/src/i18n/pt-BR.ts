@@ -377,6 +377,14 @@ const ptBR: Messages = {
   'settings.tempExtensions': 'Extensões temporárias extras',
   'settings.tempHint': 'Separadas por vírgula, ex.: .bak, .crdownload',
   'settings.rescanHint': 'Limite alterado; execute nova verificação para aplicar',
+  'side.readOnly': 'Compartilhamentos de rede e pastas na nuvem são somente leitura; a limpeza está desativada',
+  'side.kindNet': 'REDE',
+  'side.kindCloud': 'NUVEM',
+  'settings.uncRoots': 'Compartilhamentos UNC (\\servidor\compartilhamento)',
+  'settings.uncHint': 'Um por linha, ex.: \\nas\media',
+  'settings.cloudRoots': 'Pastas de sincronização na nuvem (caminhos locais)',
+  'settings.cloudHint': 'Uma por linha, ex.: C://Users//me//OneDrive',
+  'settings.readOnlyNote': 'Fontes de rede e nuvem são apenas para verificação; exclusão e hash são bloqueados para proteger dados remotos.',
 }
 
 export default ptBR

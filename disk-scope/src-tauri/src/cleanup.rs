@@ -149,6 +149,9 @@ pub(crate) fn is_safe_to_delete_cached(path: &str, cache: &mut RiskCache) -> Res
     let safe_path = normalize_path(path)?;
     let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
     check_protected(&lower)?;
+    if crate::policy::is_cloud_protected(&lower) {
+        return Err("Rejected: cloud storage path is read-only".into());
+    }
 
     if has_reparse_component_cached(&safe_path, cache) {
         return Err("Rejected: path contains a junction or symbolic link".into());
@@ -156,6 +159,9 @@ pub(crate) fn is_safe_to_delete_cached(path: &str, cache: &mut RiskCache) -> Res
     if let Some(final_path) = resolved_final_path(&safe_path) {
         let final_lower = final_path.to_lowercase().replace('/', "\\");
         check_protected(&final_lower)?;
+        if crate::policy::is_cloud_protected(&final_lower) {
+            return Err("Rejected: resolved path is inside cloud storage".into());
+        }
         if has_reparse_component_cached(Path::new(&final_path), cache) {
             return Err("Rejected: resolved path contains a junction or symbolic link".into());
         }

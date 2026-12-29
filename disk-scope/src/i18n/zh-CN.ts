@@ -277,11 +277,11 @@ export const zhCN = {
   'diff.current': '当前结果',
 
   'help.title': 'DiskScope 使用说明',
-  'help.scan': '扫描：Rust 引擎优先 MFT 直读（需管理员权限，秒级），否则降级遍历。',
+  'help.scan': '扫描：Rust 引擎优先 MFT 直读（需管理员权限，秒级），否则降级遍历。设置中注册的 UNC 网络共享与云盘同步文件夹以只读方式遍历扫描，无需提权。',
   'help.views': '三种视图：Treemap 树状图（嵌套层次）、方块图、多色太阳图，点击可联动选中。滚轮缩放树状图/太阳图并可「适配视图」复位；Ctrl/Shift 点击或 Shift 拖拽框选可多选并批量加入清理清单。',
   'help.drill': '下钻：双击目录进入，面包屑或 Esc 返回上层；双击文件用系统默认程序打开（桌面版）。',
   'help.search': '检索（Everything 语法）：点「检索」或按 / 回车。空格=AND、|=OR、!=NOT、< >分组、" "短语、* 任意字符、? 单字符；默认只匹配文件名，含 \\ 或 path: 匹配路径，尾随 \\ 限定目录，d: 限定盘符，!. 无扩展名；支持 size:10mb / size:>10mb、ext:、dm:7days、parent:、infolder:、file:、regex: 等；语法错误会明确提示并停止检索；顶栏、检索面板与底部列表共用同一套匹配规则，点结果定位。 支持全盘/当前目录作用域、搜索历史与按大小/名称/时间全局排序；点结果定位，双击打开，右键可加入清理或复制路径。',
-  'help.cleanup': '清理：右键或详情面板「加入清理清单」，确认后移入回收站（可还原）；系统目录禁删。',
+  'help.cleanup': '清理：右键或详情面板「加入清理清单」，确认后移入回收站（可还原）；系统目录、UNC 网络共享与云盘同步文件夹禁删。',
   'help.snapshot': '快照：保存当前结果，可与后续扫描做变化对比。',
   'help.gov': '治理中心：重复文件（勾选保留项）、大文件清单、临时文件识别，均可批量加入清理。',
   'help.smart': '智能文件夹：把当前检索条件保存命名，侧边栏一键套用（保存在本机）。',
@@ -376,6 +376,14 @@ export const zhCN = {
   'settings.tempExtensions': '附加临时文件扩展名',
   'settings.tempHint': '逗号分隔，例如 .bak, .crdownload',
   'settings.rescanHint': '小文件聚合阈值已更改，重新扫描后生效',
+  'side.readOnly': '网络位置与云盘为只读数据源，不可执行清理',
+  'side.kindNet': '网络',
+  'side.kindCloud': '云盘',
+  'settings.uncRoots': 'UNC 网络共享（\\服务器\共享名）',
+  'settings.uncHint': '每行一个，例如 \\nas\media',
+  'settings.cloudRoots': '云盘同步文件夹（本地路径）',
+  'settings.cloudHint': '每行一个，例如 C://Users//zheng//OneDrive',
+  'settings.readOnlyNote': '网络位置与云盘仅支持扫描；为避免影响远端数据，已禁用删除与内容哈希读取。',
 } as const
 
 export type MessageKey = keyof typeof zhCN

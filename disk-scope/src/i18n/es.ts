@@ -377,6 +377,14 @@ const es: Messages = {
   'settings.tempExtensions': 'Extensiones temporales adicionales',
   'settings.tempHint': 'Separadas por comas, p. ej. .bak, .crdownload',
   'settings.rescanHint': 'Umbral modificado; vuelve a escanear para aplicar',
+  'side.readOnly': 'Los recursos compartidos y carpetas en la nube son de solo lectura; la limpieza está desactivada',
+  'side.kindNet': 'RED',
+  'side.kindCloud': 'NUBE',
+  'settings.uncRoots': 'Recursos UNC (\\servidor\compartido)',
+  'settings.uncHint': 'Uno por línea, p. ej. \\nas\media',
+  'settings.cloudRoots': 'Carpetas de sincronización en la nube',
+  'settings.cloudHint': 'Una por línea, p. ej. C://Users//me//OneDrive',
+  'settings.readOnlyNote': 'Las fuentes de red y nube solo se analizan; se bloquean la eliminación y el hash para proteger los datos remotos.',
 }
 
 export default es

@@ -35,10 +35,11 @@ export interface FileNode {
 }
 
 export interface DriveInfo {
-  name: string          // 'C:'
+  name: string          // 'C:', '\\server\share', or a cloud-sync folder path
   label: string
   total: number
   free: number
+  kind?: 'local' | 'unc' | 'cloud'
 }
 
 export interface ScanMeta {

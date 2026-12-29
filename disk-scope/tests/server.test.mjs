@@ -124,6 +124,52 @@ try {
 
   const deleted = await api('/api/snapshots/delete', { method: 'POST', body: JSON.stringify({ id: saved.body.id }) })
   assert.equal(deleted.body.deleted, true)
+
+  // A second instance with a registered cloud folder must expose it as a read-only source.
+  const cloudChild = spawn(process.execPath, [path.join(root, 'server/scan-server.cjs')], {
+    env: {
+      ...process.env,
+      DISKSCOPE_PORT: '0',
+      DISKSCOPE_TOKEN: TOKEN,
+      DISKSCOPE_SNAPSHOT_DIR: snapDir,
+      DISKSCOPE_CLOUD_ROOTS: scanDir,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  try {
+    let cloudBase = ''
+    await new Promise((resolve, reject) => {
+      let output = ''
+      const timer = setTimeout(() => reject(new Error(`cloud scan server did not start: ${output}`)), 10000)
+      cloudChild.stdout.on('data', (chunk) => {
+        output += chunk.toString()
+        const m = output.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/)
+        if (m) { clearTimeout(timer); cloudBase = m[1]; resolve() }
+      })
+      cloudChild.stderr.on('data', (chunk) => { output += chunk.toString() })
+      cloudChild.on('exit', (code) => { clearTimeout(timer); reject(new Error(`cloud scan server exited (${code}): ${output}`)) })
+    })
+    const cloudReq = (p, opts = {}) => fetch(`${cloudBase}${p}`, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', 'X-DiskScope-Token': TOKEN, ...(opts.headers || {}) },
+    }).then((r) => r.json())
+    const drives = await cloudReq('/api/drives')
+    assert.ok(drives.drives.some((d) => d.kind === 'cloud' && d.name.toLowerCase() === scanDir.toLowerCase()))
+    const cloudScan = await cloudReq('/api/scan', {
+      method: 'POST',
+      body: JSON.stringify({ drive: scanDir }),
+    })
+    assert.ok(cloudScan.meta && cloudScan.meta.fileCount >= 2, 'cloud folder must still be scannable')
+    const cloudHash = await cloudReq('/api/hash-duplicates', {
+      method: 'POST',
+      body: JSON.stringify({ candidates: [{ hash: 'x', size: 17, files: [path.join(scanDir, 'dup.bin'), path.join(scanDir, 'dup-copy.bin')] }] }),
+    })
+    assert.equal(cloudHash.groups.length, 0, 'cloud folder must be blocked from hash reads')
+    assert.equal(cloudHash.failed, 2)
+  } finally {
+    cloudChild.kill()
+  }
+
   console.log('✅ All local scan service assertions passed')
 } finally {
   child.kill()

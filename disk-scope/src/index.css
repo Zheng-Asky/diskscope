@@ -125,7 +125,9 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .side-item:hover { background: var(--panel); }
 .side-item.active { background: var(--accent-dim); color: var(--accent-text); }
 .side-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
-.side-sub { margin-left: auto; color: var(--muted); font-size: 11px; }
+.side-sub { margin-left: auto; color: var(--muted); font-size: 11px; flex: none; }
+.side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-kind { font-style: normal; font-size: 9px; padding: 1px 4px; margin-right: 5px; border-radius: 3px; background: var(--accent-dim); color: var(--accent-text); vertical-align: 1px; }
 .side-empty { padding: 4px 8px; color: var(--muted); font-size: 12px; }
 .snap-item { display: flex; align-items: center; gap: 2px; }
 .snap-main {
@@ -472,6 +474,7 @@ svg .c-series-7 { fill: var(--s7); } svg .c-series-8 { fill: var(--s8); }
 .settings-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .settings-textarea { width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; color: var(--text); font-size: 12px; outline: none; resize: vertical; }
 .settings-textarea:focus { border-color: var(--accent); }
+.settings-note { margin-top: 5px; font-size: 11px; color: var(--warning); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; }
 /* ===== Trend panel selection ===== */
 .trend-hit { fill: transparent; cursor: pointer; }

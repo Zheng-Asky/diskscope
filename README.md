@@ -68,7 +68,7 @@ npm run tauri:build
 
 # 5. Regression tests (95 search assertions + shared policy / report / HTTP service checks)
 npm test
-# Rust engine unit tests (21 tests + 1 ignored Recycle Bin round-trip)
+# Rust engine unit tests (24 tests + 1 ignored Recycle Bin round-trip)
 cd src-tauri && cargo test --lib
 ```
 

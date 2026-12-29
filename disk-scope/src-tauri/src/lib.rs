@@ -380,4 +380,30 @@ mod tests {
         assert!(!crate::commands::is_authorized_file("C:\\pagefile.sys"));
         assert!(!crate::commands::is_authorized_file("D:\\DiskScopeTestDir\\a.txt"));
     }
+
+    /// UNC shares and cloud-sync folders are scan-only: cleanup and hash authorization must reject them.
+    #[test]
+    fn test_network_and_cloud_sources_are_read_only() {
+        crate::policy::set_cloud_roots(&[r"C:\Users\Alice\OneDrive".into()]);
+        assert!(crate::cleanup::is_safe_to_delete(r"\\nas\media\movie.mkv").is_err());
+        assert!(crate::cleanup::is_safe_to_delete(r"C:\Users\Alice\OneDrive\docs\a.docx").is_err());
+        assert_eq!(crate::cleanup::risk_level(r"C:\Users\Alice\OneDrive\docs\a.docx"), "protected");
+        assert!(crate::cleanup::is_safe_to_delete(r"C:\Users\Alice\Documents\a.docx").is_ok());
+        assert!(!crate::commands::is_authorized_file(r"\\nas\media\movie.mkv"));
+        assert!(!crate::commands::is_authorized_file(r"C:\Users\Alice\OneDrive\docs\a.docx"));
+        // Restore empty cloud roots so other tests are unaffected.
+        crate::policy::set_cloud_roots(&[]);
+    }
+
+    /// Path normalization for UNC shares and registered network/cloud sources.
+    #[test]
+    fn test_network_and_cloud_drive_validation() {
+        assert_eq!(crate::engine::drive_root(r"\\nas\media"), r"\\nas\media");
+        assert_eq!(crate::engine::drive_root(r"C:\Users\Alice\OneDrive"), r"C:\Users\Alice\OneDrive");
+        assert_eq!(crate::engine::drive_root("C:"), r"C:\");
+        // No sources registered by default, so arbitrary UNC/cloud paths are rejected.
+        assert!(crate::commands::validate_drive(r"\\nas\media").is_err());
+        assert!(crate::commands::validate_drive(r"C:\Users\Alice\OneDrive").is_err());
+        assert_eq!(crate::commands::validate_drive("c:").unwrap(), "C:");
+    }
 }

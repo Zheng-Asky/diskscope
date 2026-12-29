@@ -55,9 +55,23 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
-fn drive_root(drive: &str) -> String {
-    let d = drive.trim_end_matches('\\');
-    if d.ends_with(':') { format!("{}\\", d) } else { format!("{}:", d) }
+pub(crate) fn drive_root(drive: &str) -> String {
+    let d = drive.trim().replace('/', "\\");
+    if d.starts_with(r"\\") { return d.trim_end_matches('\\').to_string() }
+    let d = d.trim_end_matches('\\');
+    let b = d.as_bytes();
+    if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        format!("{}\\", d)
+    } else if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+        d.to_string() // cloud-sync folder on a local drive
+    } else {
+        format!("{}:", d)
+    }
+}
+
+fn is_local_volume_root(drive: &str) -> bool {
+    let b = drive.as_bytes();
+    b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
 }
 
 /// Aggregate pruned children into a single non-deletable virtual node.
@@ -140,7 +154,12 @@ pub fn scan_with_progress(
     let emit = |phase: &str, files: u64, bytes: u64| {
         if let Some(c) = &control { c.emit(&drive, phase, files, bytes, sink.as_deref()) }
     };
-    let mft_result = mft::scan_mft_control(&drive, max_files, max_depth, max_children, control.clone(), &emit);
+    // MFT direct read only applies to local NTFS volumes; UNC shares and cloud folders use traversal.
+    let mft_result = if is_local_volume_root(&drive) {
+        mft::scan_mft_control(&drive, max_files, max_depth, max_children, control.clone(), &emit)
+    } else {
+        Err("MFT direct read requires a local volume".into())
+    };
 
     let mut result = match mft_result {
         Ok(out) => {
@@ -184,7 +203,11 @@ pub fn scan_with_progress(
                     file_count: ctx.file_count, dir_count: ctx.dir_count,
                     total_bytes: ctx.total_bytes, truncated: ctx.truncated,
                     skipped: ctx.skipped.clone(),
-                    engine: "Recursive traversal (fallback)".into(),
+                    engine: if is_local_volume_root(&drive) {
+                        "Recursive traversal (fallback)".into()
+                    } else {
+                        "Recursive traversal (network/cloud · read-only)".into()
+                    },
                 },
                 root, type_stats, top_files, duplicate_groups,
             }
@@ -207,7 +230,26 @@ pub fn list_drives() -> Vec<DriveInfo> {
             name: format!("{}:", letter),
             label: format!("Drive {}", letter),
             total, free,
+            kind: "local".into(),
         });
+    }
+    let settings = crate::settings::load();
+    for root in &settings.unc_roots {
+        if let Ok(norm) = crate::settings::normalize_unc_root(root) {
+            let (total, free) = get_disk_space(&norm).unwrap_or((0, 0));
+            out.push(DriveInfo {
+                name: norm, label: "Network Share".into(), total, free, kind: "unc".into(),
+            });
+        }
+    }
+    for root in &settings.cloud_roots {
+        if let Ok(norm) = crate::settings::normalize_cloud_root(root) {
+            let (total, free) = get_disk_space(&norm).unwrap_or((0, 0));
+            out.push(DriveInfo {
+                name: norm.clone(), label: crate::settings::cloud_provider(&norm).into(),
+                total, free, kind: "cloud".into(),
+            });
+        }
     }
     out
 }

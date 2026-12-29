@@ -377,6 +377,14 @@ const ja: Messages = {
   'settings.tempExtensions': '追加の一時ファイル拡張子',
   'settings.tempHint': 'カンマ区切り（例: .bak, .crdownload）',
   'settings.rescanHint': '閾値が変わりました。再スキャンで反映されます',
+  'side.readOnly': 'ネットワーク共有とクラウドフォルダーは読み取り専用です。削除は無効です',
+  'side.kindNet': 'NET',
+  'side.kindCloud': 'CLOUD',
+  'settings.uncRoots': 'UNC ネットワーク共有（\\サーバー\共有）',
+  'settings.uncHint': '1 行に 1 つ（例: \\nas\media）',
+  'settings.cloudRoots': 'クラウド同期フォルダー（ローカルパス）',
+  'settings.cloudHint': '1 行に 1 つ（例: C://Users//me//OneDrive）',
+  'settings.readOnlyNote': 'ネットワーク/クラウドはスキャンのみです。リモートデータ保護のため削除とハッシュ計算を無効化しています。',
 }
 
 export default ja

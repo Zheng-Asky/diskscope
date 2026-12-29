@@ -20,6 +20,8 @@ export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [excludeText, setExcludeText] = useState('')
   const [tempText, setTempText] = useState('')
+  const [uncText, setUncText] = useState('')
+  const [cloudText, setCloudText] = useState('')
   const [saving, setSaving] = useState(false)
   useEscape(onClose)
 
@@ -31,6 +33,8 @@ export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
       setSettings(next)
       setExcludeText((next.exclude || []).join('\n'))
       setTempText((next.tempExtensions || []).join(', '))
+      setUncText((next.uncRoots || []).join('\n'))
+      setCloudText((next.cloudRoots || []).join('\n'))
     }).catch(() => {})
     return () => { cancelled = true }
   }, [])
@@ -40,7 +44,9 @@ export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
     try {
       const exclude = excludeText.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)
       const tempExtensions = tempText.split(/[\r\n,]+/).map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
-      const next: AppSettings = { ...settings, exclude, tempExtensions }
+      const uncRoots = [...new Set(uncText.split(/[\r\n,]+/).map((x) => x.trim().replace(/\//g, '\\').replace(/\\+$/, '')).filter((x) => /^\\\\[^\\]+\\[^\\]+$/.test(x)))]
+      const cloudRoots = [...new Set(cloudText.split(/[\r\n,]+/).map((x) => x.trim().replace(/\//g, '\\').replace(/\\+$/, '')).filter((x) => /^[A-Za-z]:\\.+/.test(x) && !x.includes('..')))]
+      const next: AppSettings = { ...settings, exclude, tempExtensions, uncRoots, cloudRoots }
       await api.saveSettings(next)
       try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* ignore */ }
       onApplied?.(next)
@@ -108,6 +114,19 @@ export default function SettingsPanel({ onClose, onSaved, onApplied }: Props) {
           <label className="settings-label">{t('settings.tempExtensions')}</label>
           <textarea className="settings-textarea" rows={2} value={tempText}
             onChange={(e) => setTempText(e.target.value)} placeholder={t('settings.tempHint')} />
+        </div>
+
+        <div className="settings-block">
+          <label className="settings-label">{t('settings.uncRoots')}</label>
+          <textarea className="settings-textarea" rows={2} value={uncText}
+            onChange={(e) => setUncText(e.target.value)} placeholder={t('settings.uncHint')} />
+        </div>
+
+        <div className="settings-block">
+          <label className="settings-label">{t('settings.cloudRoots')}</label>
+          <textarea className="settings-textarea" rows={2} value={cloudText}
+            onChange={(e) => setCloudText(e.target.value)} placeholder={t('settings.cloudHint')} />
+          <div className="settings-note">{t('settings.readOnlyNote')}</div>
         </div>
 
         <div className="modal-actions">

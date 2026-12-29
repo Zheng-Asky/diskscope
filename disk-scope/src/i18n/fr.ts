@@ -377,6 +377,14 @@ const fr: Messages = {
   'settings.tempExtensions': 'Extensions temporaires supplémentaires',
   'settings.tempHint': 'Séparées par des virgules, ex. .bak, .crdownload',
   'settings.rescanHint': 'Seuil modifié ; relancez l’analyse pour appliquer',
+  'side.readOnly': 'Les partages réseau et dossiers cloud sont en lecture seule ; le nettoyage est désactivé',
+  'side.kindNet': 'RÉSEAU',
+  'side.kindCloud': 'CLOUD',
+  'settings.uncRoots': 'Partages UNC (\\serveur\partage)',
+  'settings.uncHint': 'Un par ligne, ex. \\nas\media',
+  'settings.cloudRoots': 'Dossiers de synchronisation cloud (chemins locaux)',
+  'settings.cloudHint': 'Un par ligne, ex. C://Users//me//OneDrive',
+  'settings.readOnlyNote': 'Les sources réseau et cloud sont en lecture seule ; suppression et hachage sont bloqués pour protéger les données distantes.',
 }
 
 export default fr

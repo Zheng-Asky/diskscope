@@ -18,6 +18,19 @@ function categorize(ext) {
   return EXT_TO_CATEGORY.get(String(ext || '').toLowerCase().replace(/^\./, '')) || 'other'
 }
 
+function parseRoots(envName) {
+  return String(process.env[envName] || '').split(/[\r\n,]+/).map((x) => x.trim()).filter(Boolean)
+}
+
+function cloudProvider(p) {
+  const name = String(p).split('\\').pop().toLowerCase()
+  if (name.includes('onedrive')) return 'OneDrive'
+  if (name.includes('dropbox')) return 'Dropbox'
+  if (name.includes('google') && name.includes('drive')) return 'Google Drive'
+  if (name.includes('icloud')) return 'iCloud'
+  return 'Cloud Folder'
+}
+
 function listDrives() {
   const out = []
   for (let c = 65; c <= 90; c++) {
@@ -28,8 +41,22 @@ function listDrives() {
       const st = fs.statfsSync(root)
       const total = st.blocks * st.bsize
       const free = st.bavail * st.bsize
-      out.push({ name: `${letter}:`, label: `${letter}: Drive`, total, free })
+      out.push({ name: `${letter}:`, label: `${letter}: Drive`, total, free, kind: 'local' })
     } catch (_) { /* skip optical drives / no media */ }
+  }
+  for (const raw of parseRoots('DISKSCOPE_UNC_ROOTS')) {
+    const norm = raw.replace(/\//g, '\\').replace(/\\+$/, '')
+    if (!norm.startsWith('\\\\')) continue
+    let total = 0, free = 0
+    try { const st = fs.statfsSync(norm); total = st.blocks * st.bsize; free = st.bavail * st.bsize } catch (_) { /* offline share */ }
+    out.push({ name: norm, label: 'Network Share', total, free, kind: 'unc' })
+  }
+  for (const raw of parseRoots('DISKSCOPE_CLOUD_ROOTS')) {
+    const norm = raw.replace(/\//g, '\\').replace(/\\+$/, '')
+    if (!/^[A-Za-z]:\\.+/.test(norm)) continue
+    let total = 0, free = 0
+    try { const st = fs.statfsSync(norm); total = st.blocks * st.bsize; free = st.bavail * st.bsize } catch (_) { /* offline folder */ }
+    out.push({ name: norm, label: cloudProvider(norm), total, free, kind: 'cloud' })
   }
   return out
 }
