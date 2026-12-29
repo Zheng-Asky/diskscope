@@ -394,6 +394,7 @@ const ptBR: Messages = {
   'health.smartWarn': 'Falha prevista',
   'health.smartUnknown': 'Não informado',
   'health.unavailable': 'Indisponível (rede/nuvem ou dispositivo não suportado)',
+  'insight.owner': 'Proprietário',
 }
 
 export default ptBR

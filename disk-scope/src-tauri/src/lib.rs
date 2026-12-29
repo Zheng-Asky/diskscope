@@ -8,6 +8,7 @@ mod disk_health;
 mod engine;
 mod hash;
 mod models;
+mod owners;
 mod policy;
 mod schedule;
 mod settings;
@@ -24,6 +25,7 @@ pub fn run(pending_scan: Option<String>) {
         .invoke_handler(tauri::generate_handler![
             commands::health,
             commands::disk_health,
+            commands::resolve_owners,
             commands::is_admin,
             commands::get_pending_scan,
             commands::restart_as_admin,
@@ -469,5 +471,17 @@ mod tests {
                 h.drive, h.status, h.bus, h.vendor, h.model, h.firmware, h.temperature_c,
                 h.smart_supported, h.smart_failing);
         }
+    }
+
+    /// Opt-in real-machine check: resolve the owner of a local Windows file.
+    #[test]
+    #[ignore = "reads local file owner metadata (read-only)"]
+    fn test_real_owner_resolution() {
+        crate::commands::authorize_drive("C:");
+        let p = r"C:\Windows\notepad.exe";
+        let owners = crate::commands::resolve_owners(vec![p.into()]);
+        eprintln!("{} => {:?}", p, owners);
+        assert!(owners.contains_key(p), "owner should resolve for an existing system file");
+        assert!(!owners[p].is_empty());
     }
 }

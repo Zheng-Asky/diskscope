@@ -42,6 +42,38 @@ pub(crate) fn is_authorized_file(path: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Readable-metadata boundary for owner lookups: scanned roots plus registered
+/// UNC/cloud sources (network/cloud stays read-only but owner metadata is safe to read).
+pub(crate) fn is_readable_source(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_ascii_lowercase();
+    if lower.len() < 3 || (!lower.as_bytes()[0].is_ascii_alphabetic() && !lower.starts_with(r"\\")) {
+        return false;
+    }
+    if scanned_roots().lock().ok()
+        .map(|set| set.iter().any(|root| lower.starts_with(root.as_str())))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    let settings = crate::settings::load();
+    for r in settings.unc_roots.iter().chain(settings.cloud_roots.iter()) {
+        let norm = crate::settings::normalize_unc_root(r)
+            .or_else(|_| crate::settings::normalize_cloud_root(r));
+        if let Ok(norm) = norm {
+            if lower.starts_with(&format!("{}\\", norm.to_ascii_lowercase())) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Batch owner resolution for `owner:` queries (SID -> account cached process-wide).
+#[tauri::command]
+pub fn resolve_owners(paths: Vec<String>) -> std::collections::HashMap<String, String> {
+    crate::owners::resolve_owners(paths)
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }

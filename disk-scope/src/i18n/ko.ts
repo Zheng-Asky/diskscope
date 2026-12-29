@@ -394,6 +394,7 @@ const ko: Messages = {
   'health.smartWarn': '장애 예측',
   'health.smartUnknown': '보고 없음',
   'health.unavailable': '사용 불가 (네트워크/클라우드 또는 미지원 장치)',
+  'insight.owner': '소유자',
 }
 
 export default ko

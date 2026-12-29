@@ -280,7 +280,7 @@ export const zhCN = {
   'help.scan': '扫描：Rust 引擎优先 MFT 直读（需管理员权限，秒级），否则降级遍历。设置中注册的 UNC 网络共享与云盘同步文件夹以只读方式遍历扫描，无需提权。',
   'help.views': '三种视图：Treemap 树状图（嵌套层次）、方块图、多色太阳图，点击可联动选中。滚轮缩放树状图/太阳图并可「适配视图」复位；Ctrl/Shift 点击或 Shift 拖拽框选可多选并批量加入清理清单。',
   'help.drill': '下钻：双击目录进入，面包屑或 Esc 返回上层；双击文件用系统默认程序打开（桌面版）。',
-  'help.search': '检索（Everything 语法）：点「检索」或按 / 回车。空格=AND、|=OR、!=NOT、< >分组、" "短语、* 任意字符、? 单字符；默认只匹配文件名，含 \\ 或 path: 匹配路径，尾随 \\ 限定目录，d: 限定盘符，!. 无扩展名；支持 size:10mb / size:>10mb、ext:、dm:7days、parent:、infolder:、file:、regex: 等；语法错误会明确提示并停止检索；顶栏、检索面板与底部列表共用同一套匹配规则，点结果定位。 支持全盘/当前目录作用域、搜索历史与按大小/名称/时间全局排序；点结果定位，双击打开，右键可加入清理或复制路径。',
+  'help.search': '检索（Everything 语法）：点「检索」或按 / 回车。空格=AND、|=OR、!=NOT、< >分组、" "短语、* 任意字符、? 单字符；默认只匹配文件名，含 \\ 或 path: 匹配路径，尾随 \\ 限定目录，d: 限定盘符，!. 无扩展名；支持 size:10mb / size:>10mb、ext:、dm:7days、owner:zheng（按需解析文件所有者）、parent:、infolder:、file:、regex: 等；语法错误会明确提示并停止检索；顶栏、检索面板与底部列表共用同一套匹配规则，点结果定位。 支持全盘/当前目录作用域、搜索历史与按大小/名称/时间全局排序；点结果定位，双击打开，右键可加入清理或复制路径。',
   'help.cleanup': '清理：右键或详情面板「加入清理清单」，确认后移入回收站（可还原）；系统目录、UNC 网络共享与云盘同步文件夹禁删。',
   'help.snapshot': '快照：保存当前结果，可与后续扫描做变化对比。',
   'help.gov': '治理中心：重复文件（勾选保留项）、大文件清单、临时文件识别，均可批量加入清理。',
@@ -393,6 +393,7 @@ export const zhCN = {
   'health.smartWarn': '预测故障',
   'health.smartUnknown': '未上报',
   'health.unavailable': '不可用（网络/云盘来源或设备不支持）',
+  'insight.owner': '所有者',
 } as const
 
 export type MessageKey = keyof typeof zhCN

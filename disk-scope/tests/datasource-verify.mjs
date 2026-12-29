@@ -74,9 +74,10 @@ await check('Rust UNC/cloud contract tests', () => {
     'test_network_and_cloud_drive_validation',
     'test_network_and_cloud_root_normalization',
     'test_parse_records_parallel_matches_serial',
-    'test_parse_storage_device_descriptor'])
+    'test_parse_storage_device_descriptor',
+    'test_owner_account_formatting_and_empty_resolution'])
   const m = out.match(/(\d+) passed; (\d+) failed/)
-  assert.ok(m && Number(m[2]) === 0 && Number(m[1]) >= 6, out.slice(-400))
+  assert.ok(m && Number(m[2]) === 0 && Number(m[1]) >= 7, out.slice(-400))
   return `${m[1]} passed`
 })
 
@@ -89,13 +90,22 @@ if (process.env.DISKSCOPE_VERIFY_SMART === '1') {
   })
 }
 
+if (process.env.DISKSCOPE_VERIFY_OWNER === '1') {
+  await check('live file owner resolution (read-only)', () => {
+    const out = run('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml', '--lib',
+      'test_real_owner_resolution', '--', '--ignored', '--nocapture'])
+    assert.ok(out.includes('=> {'), out.slice(-500))
+    return out.split(/\r?\n/).find((l) => l.includes('=> {'))?.trim() || ''
+  })
+}
+
 // 4. TypeScript parsing & browser-mode risk checks + Node service E2E (including cloud read-only).
 await check('frontend & Node service E2E', () => {
   const out = run('npm', ['test'])
-  assert.ok(out.includes('All 95 search assertions passed'))
+  assert.ok(out.includes('All 99 search assertions passed'))
   assert.ok(out.includes('All shared policy assertions passed'))
   assert.ok(out.includes('All local scan service assertions passed'))
-  return '95 search + policy/risk + HTTP E2E'
+  return '99 search + policy/risk + HTTP E2E'
 })
 
 // 5. Production executable (Rust strings) and built frontend bundle (i18n tokens).

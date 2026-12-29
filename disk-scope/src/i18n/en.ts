@@ -281,7 +281,7 @@ const en: Messages = {
   'help.scan': 'Scan: Rust engine reads NTFS $MFT directly when elevated (seconds), otherwise falls back to recursive traversal. Registered UNC shares and cloud-sync folders are scanned read-only without elevation.',
   'help.views': 'Three views: nested Treemap, Blocks and multi-color Sunburst; selection stays in sync. Wheel zooms Treemap/Sunburst, Fit resets; Ctrl/Shift-click or Shift-drag multi-selects for batch cleanup.',
   'help.drill': 'Navigation: double-click a folder to enter, breadcrumb or Esc to go up; double-click a file to open it with the default app (desktop).',
-  'help.search': 'Search (Everything syntax): click Search or press /. Space=AND, |=OR, !=NOT, < > group, " " phrase, * any chars, ? single char. Matches file names by default; include \\ or path: for paths, trailing \\ for folders, d: for drive, !. for no extension. Supports size:10mb / size:>10mb, ext:, dm:7days, parent:, infolder:, file:, regex:. Syntax errors stop the search with a hint. Top bar, search panel and list share the same matching rules. Supports whole-volume / current-folder scope, search history, and global sorting by size/name/time. Click a result to locate, double-click to open, right-click to add to cleanup or copy path.',
+  'help.search': 'Search (Everything syntax): click Search or press /. Space=AND, |=OR, !=NOT, < > group, " " phrase, * any chars, ? single char. Matches file names by default; include \\ or path: for paths, trailing \\ for folders, d: for drive, !. for no extension. Supports size:10mb / size:>10mb, ext:, dm:7days, owner:zheng (resolves ACL owners on demand), parent:, infolder:, file:, regex:. Syntax errors stop the search with a hint. Top bar, search panel and list share the same matching rules. Supports whole-volume / current-folder scope, search history, and global sorting by size/name/time. Click a result to locate, double-click to open, right-click to add to cleanup or copy path.',
   'help.cleanup': 'Cleanup: right-click or use "Add to Cleanup List"; confirmed items go to the Recycle Bin (restorable). System folders, UNC shares, and cloud-sync folders are protected.',
   'help.snapshot': 'Snapshots: save the current result and compare it with later scans.',
   'help.gov': 'Governance Center: duplicate files (choose which to keep), large files and temp files, all batch-addable to cleanup.',
@@ -394,6 +394,7 @@ const en: Messages = {
   'health.smartWarn': 'Failure predicted',
   'health.smartUnknown': 'Not reported',
   'health.unavailable': 'Unavailable (network/cloud source or unsupported device)',
+  'insight.owner': 'Owner',
 }
 
 export default en

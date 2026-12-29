@@ -7,7 +7,7 @@ import type { FileCategory, FileNode } from './types'
  *  Operators: space=AND  |=OR  !=NOT  < > grouping  " " exact phrase
  *  Wildcards: * 0+ chars, ? 1 char; wildcards match whole filename by default (wfn: force / nowfn: disable)
  *  Modifiers: path: nopath: file: folder: case: nocase: wfn: nowfn: ww: noww: wildcards: nowildcards: regex: noregex:
- *  Functions: size: ext: dm: dc: da: type: startwith: endwith: parent: infolder: nosubfolders: len: empty: root: depth: childcount: count:
+ *  Functions: size: ext: dm: dc: da: owner: type: startwith: endwith: parent: infolder: nosubfolders: len: empty: root: depth: childcount: count:
  *  Macros: audio: zip: doc: exe: pic: video: code: and !. for no extension
  */
 
@@ -78,7 +78,7 @@ function combine(items: CompiledExpr[], mode: 'and' | 'or'): CompiledExpr {
 
 // ===== Lexer =====
 const FUNC_PREFIX_SET = new Set([
-  'size', 'ext', 'dm', 'datemodified', 'dc', 'datecreated', 'da', 'dateaccessed', 'type',
+  'size', 'ext', 'dm', 'datemodified', 'dc', 'datecreated', 'da', 'dateaccessed', 'owner', 'type',
   'startwith', 'endwith', 'parent', 'infolder', 'nosubfolders', 'len', 'empty', 'root', 'depth', 'childcount', 'count',
 ])
 function isFuncPrefix(buf: string): boolean {
@@ -328,6 +328,15 @@ function datePredicate(val: string, field: 'mtime' | 'atime'): (e: IndexEntry) =
   }
 }
 
+/** Everything-style owner filter: substring (case-insensitive), exact SID, or * for any resolved owner. */
+function ownerPredicate(val: string): (e: IndexEntry) => boolean {
+  const v = val.trim().toLowerCase()
+  if (v === '*') return (e) => !!e.node.owner
+  if (v.startsWith('s-1-')) return (e) => (e.node.owner || '').toLowerCase() === v
+  if (!v) return () => false
+  return (e) => (e.node.owner || '').toLowerCase().includes(v)
+}
+
 // ===== Type macro mapping =====
 const TYPE_MACROS: Record<string, FileCategory[]> = {
   audio: ['audio'],
@@ -357,7 +366,7 @@ function numPredicate(val: string, get: (e: IndexEntry) => number): (e: IndexEnt
 const MODIFIERS = new Set(['path', 'nopath', 'file', 'files', 'nofileonly', 'folder', 'folders', 'nofolderonly',
   'case', 'nocase', 'wfn', 'wholefilename', 'nowfn', 'nowholefilename', 'ww', 'wholeword', 'noww', 'nowholeword',
   'wildcards', 'nowildcards', 'regex', 'noregex'])
-const FUNCTIONS = new Set(['size', 'ext', 'dm', 'datemodified', 'dc', 'datecreated', 'da', 'dateaccessed', 'type',
+const FUNCTIONS = new Set(['size', 'ext', 'dm', 'datemodified', 'dc', 'datecreated', 'da', 'dateaccessed', 'owner', 'type',
   'startwith', 'endwith', 'parent', 'infolder', 'nosubfolders', 'len', 'empty', 'root', 'depth', 'childcount', 'count'])
 
 interface TermOpts {
@@ -447,6 +456,7 @@ function compileTerm(word: string, quoted: boolean, defaultPathMode = false): Co
         case 'dm': case 'datemodified': test = datePredicate(v, 'mtime'); cost = COST.date; break
         case 'dc': case 'datecreated': test = datePredicate(v, 'mtime'); cost = COST.date; break // No creation time in the engine; use mtime
         case 'da': case 'dateaccessed': test = datePredicate(v, 'atime'); cost = COST.date; break
+        case 'owner': test = ownerPredicate(v); cost = COST.date; break
         case 'type': {
           const cats = TYPE_MACROS[v.toLowerCase()]
           test = cats ? (e) => cats.includes(e.node.category) : () => false

@@ -394,6 +394,7 @@ const ru: Messages = {
   'health.smartWarn': 'Прогноз отказа',
   'health.smartUnknown': 'Нет данных',
   'health.unavailable': 'Недоступно (сеть/облако или неподдерживаемое устройство)',
+  'insight.owner': 'Владелец',
 }
 
 export default ru

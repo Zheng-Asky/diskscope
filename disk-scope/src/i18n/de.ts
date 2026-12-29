@@ -394,6 +394,7 @@ const de: Messages = {
   'health.smartWarn': 'Ausfall prognostiziert',
   'health.smartUnknown': 'Nicht gemeldet',
   'health.unavailable': 'Nicht verfügbar (Netzwerk/Cloud oder nicht unterstützt)',
+  'insight.owner': 'Besitzer',
 }
 
 export default de

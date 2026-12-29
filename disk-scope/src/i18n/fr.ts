@@ -394,6 +394,7 @@ const fr: Messages = {
   'health.smartWarn': 'Défaillance prévue',
   'health.smartUnknown': 'Non signalé',
   'health.unavailable': 'Indisponible (réseau/cloud ou appareil non pris en charge)',
+  'insight.owner': 'Propriétaire',
 }
 
 export default fr

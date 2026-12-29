@@ -394,6 +394,7 @@ const es: Messages = {
   'health.smartWarn': 'Fallo previsto',
   'health.smartUnknown': 'No disponible',
   'health.unavailable': 'No disponible (red/nube o dispositivo no compatible)',
+  'insight.owner': 'Propietario',
 }
 
 export default es

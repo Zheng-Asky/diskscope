@@ -30,6 +30,7 @@ export interface FileNode {
   fileCount: number
   mtime: number
   atime?: number       // last access time (Unix ms); absent in legacy snapshots
+  owner?: string       // resolved on demand for owner: queries (DOMAIN\Account or SID)
   category: FileCategory
   children?: FileNode[]
 }

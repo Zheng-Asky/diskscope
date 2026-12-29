@@ -122,6 +122,11 @@ export const api = {
     return req<{ drives: DriveInfo[] }>('/api/drives')
   },
 
+  resolveOwners: async (paths: string[]): Promise<Record<string, string>> => {
+    if (isTauri()) return invoke<Record<string, string>>('resolve_owners', { paths })
+    return {} // Browser preview has no local ACL access
+  },
+
   diskHealth: async (drive: string): Promise<DiskHealth> => {
     if (isTauri()) return invoke<DiskHealth>('disk_health', { drive })
     return {

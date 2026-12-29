@@ -394,6 +394,7 @@ const ja: Messages = {
   'health.smartWarn': '故障予測あり',
   'health.smartUnknown': '報告なし',
   'health.unavailable': '利用不可（ネットワーク/クラウドまたは非対応デバイス）',
+  'insight.owner': '所有者',
 }
 
 export default ja

@@ -66,7 +66,7 @@ npm run tauri:dev
 # 4. Production build (outputs src-tauri/target/release/diskscope.exe)
 npm run tauri:build
 
-# 5. Regression tests (95 search assertions + shared policy / report / HTTP service checks)
+# 5. Regression tests (99 search assertions + shared policy / report / HTTP service checks)
 npm test
 # Optional: verify registered cloud folders / UNC shares (read-only discovery + Rust/Node contracts)
 npm run test:sources
@@ -74,7 +74,7 @@ npm run test:sources
 DISKSCOPE_VERIFY_CLOUD=1 npm run test:sources
 # Optional: live UNC share scan (requires network access)
 DISKSCOPE_VERIFY_UNC=1 DISKSCOPE_UNC_TARGET='\\127.0.0.1\C$' npm run test:sources
-# Rust engine unit tests (27 tests + 1 ignored Recycle Bin round-trip + 2 opt-in real-device checks)
+# Rust engine unit tests (28 tests + 1 ignored Recycle Bin round-trip + 3 opt-in real-device checks)
 cd src-tauri && cargo test --lib
 ```
 

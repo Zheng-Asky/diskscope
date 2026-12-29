@@ -78,7 +78,42 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null)
   const quickTimer = useRef<number | null>(null)
   // Full-volume search index: reuse while the scan result is unchanged; shared by the search panel and list
-  const searchIndex: SearchIndex | null = useMemo(() => result ? buildIndex(result.root) : null, [result])
+  const [ownerVersion, setOwnerVersion] = useState(0)
+  const searchIndex: SearchIndex | null = useMemo(() => result ? buildIndex(result.root) : null, [result, ownerVersion])
+  // Resolve file owners lazily (batch IPC + SID cache) only when an `owner:` query is active.
+  const ownersRequested = useRef<Set<string>>(new Set())
+  const ownerResultRef = useRef<ScanResult | null>(null)
+  useEffect(() => {
+    if (!result || !/\bowner:/i.test(criteria.text)) return
+    if (ownerResultRef.current !== result) {
+      ownerResultRef.current = result
+      ownersRequested.current.clear()
+    }
+    const entries = searchIndex?.entries || []
+    const batch = entries
+      .filter((e) => e.node.type !== 'virtual' && !ownersRequested.current.has(e.node.path))
+      .slice(0, 4000)
+      .map((e) => e.node.path)
+    if (batch.length === 0) return
+    for (const p of batch) ownersRequested.current.add(p)
+    let cancelled = false
+    api.resolveOwners(batch).then((map) => {
+      if (cancelled) {
+        for (const p of batch) ownersRequested.current.delete(p)
+        return
+      }
+      const byPath = new Map(entries.map((e) => [e.lowerPath, e.node]))
+      let changed = false
+      for (const [p, owner] of Object.entries(map)) {
+        const node = byPath.get(p.toLowerCase())
+        if (node && node.owner !== owner) { node.owner = owner; changed = true }
+      }
+      if (changed) setOwnerVersion((v) => v + 1)
+    }).catch(() => {
+      for (const p of batch) ownersRequested.current.delete(p)
+    })
+    return () => { cancelled = true }
+  }, [result, criteria.text, searchIndex])
   // Resolve the hovered node's category for cross-view legend highlighting (O(1) lookup).
   const pathToCategory = useMemo(() =>
     new Map(searchIndex?.entries.map((e) => [e.node.path, e.node.category]) || []), [searchIndex])

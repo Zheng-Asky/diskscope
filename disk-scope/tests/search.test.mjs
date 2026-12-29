@@ -204,6 +204,19 @@ check('da:7days uses recent atime', ageNames('da:7days'), ['modified.dat'])
 const legacy = n('legacy.dat', 'c:\\data\\legacy.dat', MB, now - 400 * DAY)
 check('da: falls back to mtime on legacy snapshots without atime', S.matchNode(legacy, c('da:>1year')), true)
 
+// === Phase 3: owner: queries (account substring, SID exact match, wildcard, negated) ===
+const ownerA = n('alice.dat', 'c:\\data\\alice.dat', MB)
+ownerA.owner = 'DESKTOP-PC\\Alice'
+const ownerB = n('trusted.dat', 'c:\\data\\trusted.dat', MB)
+ownerB.owner = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+const ownerC = n('unknown.dat', 'c:\\data\\unknown.dat', MB)
+const ownerIndex = S.buildIndex(d('C:', 'c:', [ownerA, ownerB, ownerC]))
+const ownerNames = (q) => S.searchIndex(ownerIndex, c(q)).map((h) => h.node.name).sort()
+check('owner: matches account substring case-insensitively', ownerNames('owner:alice'), ['alice.dat'])
+check('owner: matches exact SID', ownerNames('owner:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'), ['trusted.dat'])
+check('owner:* requires a resolved owner', ownerNames('owner:*'), ['alice.dat', 'trusted.dat'])
+check('!owner: excludes matching owner', ownerNames('!owner:alice'), ['trusted.dat', 'unknown.dat'])
+
 // === Performance: exact full count over 50,000 index entries ===
 const bigEntries = []
 for (let i = 0; i < 50000; i++) {

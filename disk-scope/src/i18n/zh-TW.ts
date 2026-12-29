@@ -394,6 +394,7 @@ const zhTW: Messages = {
   'health.smartWarn': '預測故障',
   'health.smartUnknown': '未回報',
   'health.unavailable': '不可用（網路/雲端來源或裝置不支援）',
+  'insight.owner': '擁有者',
 }
 
 export default zhTW

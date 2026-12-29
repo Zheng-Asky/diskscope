@@ -44,6 +44,7 @@ export default function InsightPanel({ selected, result, agingDays = 180, health
               <span>{t('insight.type')}</span><b>{selected.type === 'dir' ? t('view.folder') : selected.type === 'virtual' ? t('view.virtual') : t('view.file')}</b>
               <span>{t('view.modified')}</span><b>{formatDate(selected.mtime)}</b>
               <span>{t('view.accessed')}</span><b>{formatDate(selected.atime || selected.mtime)}</b>
+              {selected.owner && <><span>{t('insight.owner')}</span><b>{selected.owner}</b></>}
             </div>
             <div className="detail-actions">
               <button className="btn-sm" onClick={() => onLocate(selected)}>{t('insight.locate')}</button>
