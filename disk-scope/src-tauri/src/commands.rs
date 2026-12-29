@@ -56,7 +56,10 @@ pub(crate) fn is_readable_source(path: &str) -> bool {
         return true;
     }
     let settings = crate::settings::load();
-    for r in settings.unc_roots.iter().chain(settings.cloud_roots.iter()) {
+    for r in settings.unc_roots.iter()
+        .chain(settings.cloud_roots.iter())
+        .map(|s| s.as_str())
+        .chain(settings.mapped_network_drives.iter().map(|m| m.remote.as_str())) {
         let norm = crate::settings::normalize_unc_root(r)
             .or_else(|_| crate::settings::normalize_cloud_root(r));
         if let Ok(norm) = norm {
@@ -208,6 +211,13 @@ pub(crate) fn validate_drive_with(drive: &str, settings: &crate::settings::AppSe
             }) {
                 return Ok(reg);
             }
+            // Mapped network drives discovered by the standard-privilege process remain
+            // scannable via their UNC path after elevation.
+            if let Some(m) = settings.mapped_network_drives.iter()
+                .find(|m| m.remote.eq_ignore_ascii_case(&norm))
+            {
+                return Ok(m.remote.clone());
+            }
         }
         return Err("UNC share is not registered in Settings".into());
     }
@@ -305,7 +315,15 @@ fn restart_as_admin_blocking(drive: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn list_drives() -> Vec<DriveInfo> {
-    tauri::async_runtime::spawn_blocking(|| engine::list_drives()).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(|| {
+        let detected = crate::settings::detect_mapped_drives();
+        let mut settings = crate::settings::load();
+        if settings.mapped_network_drives != detected {
+            settings.mapped_network_drives = detected;
+            let _ = crate::settings::save(&settings);
+        }
+        engine::list_drives_with(&settings)
+    }).await.unwrap_or_default()
 }
 
 static ACTIVE_SCAN: OnceLock<Mutex<Option<std::sync::Arc<engine::ScanControl>>>> = OnceLock::new();
@@ -941,6 +959,8 @@ fn save_settings_blocking(mut settings: crate::settings::AppSettings) -> Result<
         .filter(|s| seen.insert(s.to_ascii_lowercase()))
         .collect();
     settings.double_click_action = crate::settings::normalize_double_click_action(&settings.double_click_action);
+    let detected = crate::settings::detect_mapped_drives();
+    if !detected.is_empty() { settings.mapped_network_drives = detected; }
     crate::settings::save(&settings)?;
     prune_snapshots(settings.snapshot_retention);
     Ok(settings)

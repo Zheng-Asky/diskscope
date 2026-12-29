@@ -456,6 +456,19 @@ mod tests {
         assert_eq!(crate::commands::validate_elevated_drive("c:", &settings).unwrap(), "C:");
         assert!(crate::commands::validate_elevated_drive(r"\\nas\media", &settings).is_err());
         assert!(crate::commands::validate_elevated_drive(r"C:\Users\Alice\OneDrive", &settings).is_err());
+
+        // Mapped network drives from HKCU\Network appear as read-only UNC sources even
+        // when the current process cannot see their drive letters (after UAC elevation).
+        // Use a letter that is not a local logical drive so the mapped-UNC fallback is exercised.
+        let mapped = crate::settings::AppSettings {
+            mapped_network_drives: vec![crate::settings::MappedNetworkDrive {
+                letter: "W:".into(), remote: r"\\nas\archive".into(),
+            }],
+            ..Default::default()
+        };
+        let mapped_drives = crate::engine::list_drives_with(&mapped);
+        assert!(mapped_drives.iter().any(|d| d.name == r"\\nas\archive" && d.kind == "unc"));
+        assert_eq!(crate::commands::validate_drive_with(r"\\nas\archive", &mapped).unwrap(), r"\\nas\archive");
     }
 
     /// Opt-in real-machine check: scan the local OneDrive folder with the Rust engine (read-only).
@@ -504,6 +517,15 @@ mod tests {
             drives.iter().map(|d| (d.name.as_str(), d.total, d.kind.as_str())).collect::<Vec<_>>());
         assert!(elapsed < std::time::Duration::from_secs(2), "drive enumeration must not block the UI");
         assert!(drives.iter().any(|d| d.name == "C:"), "system drive must be listed");
+    }
+
+    /// Opt-in real-machine check: detect mapped drives from HKCU\Network.
+    #[test]
+    #[ignore = "reads HKCU\\Network on this machine"]
+    fn test_real_mapped_drives_detection() {
+        let drives = crate::settings::detect_mapped_drives();
+        eprintln!("detected mapped drives: {:?}", drives);
+        assert!(drives.iter().any(|d| d.letter == "X:" && d.remote == r"\\datacenter\DataCenter"));
     }
 
     /// Opt-in real-machine check: scan a mapped network drive with bounded traversal.

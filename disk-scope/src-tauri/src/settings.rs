@@ -6,6 +6,16 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+/// A mapped network drive discovered from the user profile (`HKCU\Network`),
+/// used to keep network shares visible in elevated processes where Windows
+/// hides standard-user drive mappings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedNetworkDrive {
+    pub letter: String,
+    pub remote: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -39,6 +49,9 @@ pub struct AppSettings {
     /// Double-click action for files: "open" | "explore" | "drill".
     #[serde(default = "default_double_click_action")]
     pub double_click_action: String,
+    /// Mapped network drives (letter + UNC target) discovered from HKCU\Network.
+    #[serde(default)]
+    pub mapped_network_drives: Vec<MappedNetworkDrive>,
 }
 
 fn default_retention() -> usize { 50 }
@@ -60,6 +73,7 @@ impl Default for AppSettings {
             unc_roots: Vec::new(),
             cloud_roots: Vec::new(),
             double_click_action: default_double_click_action(),
+            mapped_network_drives: Vec::new(),
         }
     }
 }
@@ -92,6 +106,64 @@ pub fn normalize_cloud_root(s: &str) -> Result<String, String> {
     let invalid = |p: &str| p.chars().any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'));
     if parts.iter().any(|p| invalid(p)) { return Err("Cloud folder contains invalid characters".into()) }
     Ok(t)
+}
+
+/// Enumerate mapped network drives from `HKCU\Network`. Unlike `GetLogicalDrives`,
+/// this remains visible to elevated processes running under the same user profile.
+pub fn detect_mapped_drives() -> Vec<MappedNetworkDrive> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegEnumKeyW, RegOpenKeyExW, RegQueryValueExW,
+            HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ, REG_VALUE_TYPE,
+        };
+        let key_path: Vec<u16> = "Network".encode_utf16().chain(std::iter::once(0)).collect();
+        let mut key = HKEY::default();
+        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(key_path.as_ptr()), None, KEY_READ, &mut key) }.is_err() {
+            return Vec::new()
+        }
+        let mut out = Vec::new();
+        let mut idx = 0u32;
+        loop {
+            let mut name_buf = [0u16; 16];
+            if unsafe { RegEnumKeyW(key, idx, Some(&mut name_buf)) }.is_err() { break }
+            idx += 1;
+            let letter = String::from_utf16_lossy(&name_buf).trim_end_matches('\0').to_string();
+            if letter.len() != 1 || !letter.as_bytes()[0].is_ascii_alphabetic() { continue }
+            let sub_path: Vec<u16> = format!("Network\\{}", letter).encode_utf16().chain(std::iter::once(0)).collect();
+            let mut sub = HKEY::default();
+            if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(sub_path.as_ptr()), None, KEY_READ, &mut sub) }.is_err() { continue }
+            let val_name: Vec<u16> = "RemotePath".encode_utf16().chain(std::iter::once(0)).collect();
+            let mut kind = REG_VALUE_TYPE(0);
+            let mut size = 0u32;
+            let query = unsafe {
+                RegQueryValueExW(sub, PCWSTR(val_name.as_ptr()), None,
+                    Some(&mut kind), None, Some(&mut size))
+            };
+            let mut raw = Vec::new();
+            if query.is_ok() && kind == REG_SZ && size >= 2 {
+                raw.resize((size / 2) as usize, 0u16);
+                let _ = unsafe {
+                    RegQueryValueExW(sub, PCWSTR(val_name.as_ptr()), None,
+                        None, Some(raw.as_mut_ptr() as *mut u8), Some(&mut size))
+                };
+            }
+            unsafe { let _ = RegCloseKey(sub); }
+            let remote = String::from_utf16_lossy(&raw).trim_end_matches('\0').to_string();
+            if remote.starts_with(r"\\") {
+                out.push(MappedNetworkDrive {
+                    letter: format!("{}:", letter.to_ascii_uppercase()),
+                    remote,
+                });
+            }
+        }
+        unsafe { let _ = RegCloseKey(key); }
+        out.sort_by(|a, b| a.letter.cmp(&b.letter));
+        out
+    }
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
 /// Best-effort provider name inferred from the sync folder name.
@@ -172,5 +244,13 @@ mod tests {
         assert_eq!(normalize_double_click_action("EXPLORE"), "explore");
         assert_eq!(normalize_double_click_action(" drill "), "drill");
         assert_eq!(normalize_double_click_action("unknown"), "open");
+    }
+
+    #[test]
+    fn test_detect_mapped_drives_returns_unc_targets() {
+        for drive in detect_mapped_drives() {
+            assert_eq!(drive.letter.len(), 2);
+            assert!(drive.remote.starts_with(r"\\"), "mapped drive must expose a UNC target");
+        }
     }
 }

@@ -389,6 +389,20 @@ pub(crate) fn list_drives_with(settings: &crate::settings::AppSettings) -> Vec<D
         };
         out.push(DriveInfo { name, label, total, free, kind: kind.into() });
     }
+    // Elevated processes cannot see standard-user mapped drive letters, but HKCU\Network
+    // keeps the mappings. Expose their UNC targets as read-only NET sources so they remain
+    // visible and scannable after UAC elevation.
+    let listed: std::collections::HashSet<String> = out.iter().map(|d| d.name.to_ascii_lowercase()).collect();
+    for m in &settings.mapped_network_drives {
+        if !m.remote.starts_with(r"\\") { continue }
+        if listed.contains(&m.letter.to_ascii_lowercase())
+            || listed.contains(&m.remote.to_ascii_lowercase()) { continue }
+        out.push(DriveInfo {
+            name: m.remote.clone(),
+            label: format!("{} · Network Share", m.letter),
+            total: 0, free: 0, kind: "unc".into(),
+        });
+    }
     out
 }
 
