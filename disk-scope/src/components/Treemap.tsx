@@ -2,7 +2,7 @@
 // Licensed under the MIT License (see LICENSE).
 
 import { useMemo, useState, useRef, useEffect } from 'react'
-import type { FileNode } from '../types'
+import type { FileCategory, FileNode } from '../types'
 import { CATEGORY_COLOR_INDEX, formatBytes } from '../types'
 import { useI18n } from '../i18n'
 
@@ -85,31 +85,45 @@ function squarify(items: FileNode[], x: number, y: number, w: number, h: number)
   return out
 }
 
-const HEADER = 20 // Directory header bar height
-const PAD = 3     // Directory inner padding
-
-// Recursively generate nested rectangles: subdivide inside directory blocks
+// WizTree-style solid tiles: nested directories subdivide their parent rectangle
+// with no padding or header strip, so blocks tile edge to edge.
 function buildRects(items: FileNode[], x: number, y: number, w: number, h: number, depth: number, out: Rect[]): void {
-  const rects = squarify(items, x, y, w, h)
+  // Skip slivers thinner than 6px so tiny files do not turn a folder into thin stripes;
+  // the parent tile's file-type color shows through instead.
+  const rects = squarify(items, x, y, w, h).filter((r) => r.w >= 6 && r.h >= 6)
   for (const r of rects) {
     out.push({ ...r, depth })
     const isDir = r.node.type === 'dir' && r.node.children && r.node.children.length > 0
-    if (isDir && depth < 3 && r.w > 90 && r.h > 70) {
-      const ix = r.x + PAD
-      const iy = r.y + HEADER + PAD
-      const iw = r.w - PAD * 2
-      const ih = r.h - HEADER - PAD * 2
-      if (iw > 30 && ih > 30) {
-        buildRects(r.node.children!, ix, iy, iw, ih, depth + 1, out)
-      }
+    if (isDir && depth < 2 && r.w > 90 && r.h > 70) {
+      buildRects(r.node.children!, r.x, r.y, r.w, r.h, depth + 1, out)
     }
   }
 }
 
-// Directories use a layered hue (deeper = brighter); files use category colors
-function dirColor(depth: number): string {
-  const palette = ['#2b4a6f', '#36618f', '#4377a8', '#5590c0']
-  return palette[Math.min(depth, palette.length - 1)]
+/** Dominant file-type category of every subtree, aggregated bottom-up in O(n * categories). */
+function dominantCategoryMap(root: FileNode): Map<string, FileCategory> {
+  const result = new Map<string, FileCategory>()
+  const visit = (node: FileNode): Map<FileCategory, number> => {
+    const totals = new Map<FileCategory, number>()
+    if (node.type === 'file') {
+      totals.set(node.category, (totals.get(node.category) || 0) + node.total)
+    } else if (node.children) {
+      for (const c of node.children) {
+        for (const [cat, bytes] of visit(c)) {
+          totals.set(cat, (totals.get(cat) || 0) + bytes)
+        }
+      }
+    }
+    let best: FileCategory = 'other'
+    let bestBytes = -1
+    for (const [cat, bytes] of totals) {
+      if (bytes > bestBytes) { best = cat; bestBytes = bytes }
+    }
+    result.set(node.id, best)
+    return totals
+  }
+  visit(root)
+  return result
 }
 
 export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath, filterCategory,
@@ -161,14 +175,13 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
 
   useEffect(() => { setZoom({ scale: 1, tx: 0, ty: 0 }) }, [root])
 
-  const rects = useMemo(() => {
+  const { rects, colorBy } = useMemo(() => {
     const children = root.children || [root]
     const out: Rect[] = []
     buildRects(children, 0, 0, size.w, size.h, 0, out)
-    return out
+    return { rects: out, colorBy: dominantCategoryMap(root) }
   }, [root, size])
 
-  const total = root.total || 1
   const hovered = hoverIdx !== null ? rects[hoverIdx] : null
   const activeId = hovered?.node.id || hoverPath || selectedId
 
@@ -231,17 +244,15 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
         <g transform={`translate(${zoom.tx} ${zoom.ty}) scale(${zoom.scale})`}>
         {rects.map((r, i) => {
           const isDir = r.node.type === 'dir'
-          const idx = CATEGORY_COLOR_INDEX[r.node.category]
+          // WizTree-style tile: color by dominant file type for folders, own category for files.
+          const idx = CATEGORY_COLOR_INDEX[colorBy.get(r.node.id) || r.node.category]
           const dim = filterCategory && !isDir && r.node.category !== filterCategory
           const isActive = activeId === r.node.id || !!multiSelectedIds?.has(r.node.id)
-          const showLabel = r.w > 54 && r.h > 26
-          const showSize = r.w > 90 && r.h > 52
-          const fill = isDir ? dirColor(r.depth ?? 0) : `var(--s${idx})`
-          const cx = r.x + r.w / 2
-          const label = r.node.name.length > 11 ? r.node.name.slice(0, 10) + '…' : r.node.name
-          // Directory labels centered in the header bar; file labels centered in the cell
-          const labelY = isDir ? r.y + 14 : r.y + r.h / 2 + (showSize ? -4 : 4)
-          const subY = r.y + r.h / 2 + 12
+          const maxChars = Math.max(0, Math.floor((r.w - 12) / 7))
+          const showLabel = maxChars >= 3 && r.h > 18
+          const showSize = r.w > 96 && r.h > 42
+          const label = r.node.name.length > maxChars
+            ? r.node.name.slice(0, Math.max(0, maxChars - 1)) + '…' : r.node.name
           return (
             <g
               key={`${r.node.id}-${i}`}
@@ -265,33 +276,29 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
               onMouseLeave={() => { setHoverIdx(null); onHoverPath?.(null) }}
             >
               <rect
-                x={r.x + 1} y={r.y + 1}
-                width={Math.max(0, r.w - 2)} height={Math.max(0, r.h - 2)}
-                rx={isDir ? 5 : 2}
-                fill={fill}
-                fillOpacity={isDir ? 0.32 : 0.9}
-                stroke={isDir ? '#6b9bd0' : 'rgba(140,170,205,.45)'}
-                strokeWidth={isDir ? 1.5 : 1}
+                x={r.x} y={r.y}
+                width={Math.max(0, r.w)} height={Math.max(0, r.h)}
+                rx={0}
+                fill={`var(--s${idx})`}
+                fillOpacity={isDir ? 0.72 : 0.92}
+                stroke="rgba(8,12,18,.55)"
+                strokeWidth={0.8}
                 className={isActive ? 'tm-active' : ''}
               />
-              {isDir && r.w > 46 && (
-                <rect x={r.x + 1} y={r.y + 1} width={Math.max(0, r.w - 2)} height={HEADER - 2}
-                  fill={fill} fillOpacity={0.75} rx={4} pointerEvents="none" />
-              )}
               {showLabel && (
-                <text x={cx} y={labelY} textAnchor="middle"
+                <text x={r.x + 6} y={r.y + 14} textAnchor="start"
                   className={`tm-label${isActive ? ' tm-label-active' : ''}`} pointerEvents="none">
                   {label}
                 </text>
               )}
               {showSize && (
-                <text x={cx} y={subY} textAnchor="middle" className="tm-sub" pointerEvents="none">
-                  {formatBytes(r.node.total)} · {((r.node.total / total) * 100).toFixed(1)}%
+                <text x={r.x + 6} y={r.y + 29} textAnchor="start" className="tm-sub" pointerEvents="none">
+                  {formatBytes(r.node.total)}
                 </text>
               )}
               {isActive && (
-                <rect x={r.x + 1} y={r.y + 1} width={Math.max(0, r.w - 2)} height={Math.max(0, r.h - 2)}
-                  rx={4} className="tm-outline" pointerEvents="none" />
+                <rect x={r.x} y={r.y} width={Math.max(0, r.w)} height={Math.max(0, r.h)}
+                  className="tm-outline" pointerEvents="none" />
               )}
             </g>
           )

@@ -21,6 +21,11 @@ rmSync(out, { force: true })
 const MB = 1024 * 1024
 const DAY = 86400000
 const now = Date.now()
+// Keep the "recent" sample within both the last 2 hours and the current local day,
+// even when the test runs just after midnight.
+const todayStart = new Date()
+todayStart.setHours(0, 0, 0, 0)
+const recentToday = Math.max(now - 30 * 60000, todayStart.getTime())
 const n = (name, path, size, mtime = now - DAY, type = 'file', category = 'other', children) => ({
   id: path, name, path, type, size: type === 'file' ? size : 0, total: size,
   fileCount: type === 'file' ? 1 : 0, mtime, category, children,
@@ -37,7 +42,7 @@ const rootNode = d('C:', 'c:', [
   ], now - 40 * DAY),
   d('Users', 'c:\\Users', [
     d('Alice', 'c:\\Users\\Alice', [
-      n('report.docx', 'c:\\Users\\Alice\\report.docx', 2 * MB, now - 3600000, 'file', 'document'),
+      n('report.docx', 'c:\\Users\\Alice\\report.docx', 2 * MB, recentToday, 'file', 'document'),
       n('Report-2026.docx', 'c:\\Users\\Alice\\Report-2026.docx', 3 * MB, now - 2 * DAY, 'file', 'document'),
       n('IMG_0001.png', 'c:\\Users\\Alice\\IMG_0001.png', 5 * MB, now - 5 * DAY, 'file', 'image'),
       n('IMG_0001.png.bak', 'c:\\Users\\Alice\\IMG_0001.png.bak', 4 * MB, now - 6 * DAY, 'file', 'other'),

@@ -38,6 +38,7 @@ First open-source release.
 - **Scan diagnostics & event fallback**: frontend `doScan` / `scanAsync` emit lightweight trace lines to `%APPDATA%\DiskScope\debug.log`; event subscription is bounded by a 3s timeout and falls back to direct `scan_drive` IPC if the event channel is unavailable, so scanning still completes without live progress.
 - **Event channel fix**: add Tauri 2 `capabilities/default.json` granting `core:event:allow-listen` / `allow-unlisten` / `allow-emit` / `allow-emit-to` so `listen('scan-progress'|'scan-complete')` succeeds and real-time progress, pause, and resume work; keep the bounded-timeout direct `scan_drive` fallback for resilience.
 - **Mapped network drives after elevation**: discover `HKCU\Network` drive mappings (persisted in settings) and expose them as read-only UNC sources when Windows hides standard-user drive letters from elevated processes; validate and scan them via their UNC paths.
+- **Treemap tile mode**: switch the Treemap to WizTree-style solid, edge-to-edge square tiles colored by dominant file type (including folders), top-left labels with size, 2-level nesting, and sliver suppression; fix the `dm:today` search test around midnight.
 - **Documentation & license**: README, contributing guide, code of conduct, MIT license.
 
 [0.0.1]: https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1
