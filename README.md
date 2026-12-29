@@ -69,9 +69,9 @@ Download from the [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/relea
 
 | Asset | Size | SHA-256 |
 |---|---|---|
-| [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe) (portable) | 8.6 MB | `8b7f6ce737c0256d9a629258ebc8154e00d7711f9934af0350214646c8a5aff3` |
-| [DiskScope_0.0.1_x64-setup.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope_0.0.1_x64-setup.exe) (NSIS installer) | 2.0 MB | `f216c3beb93be43a29b4cda6e24a7faa8b4811077b7eb202c566ac9f571fc9fe` |
-| [DiskScope_0.0.1_x64_en-US.msi](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope_0.0.1_x64_en-US.msi) (MSI installer) | 3.0 MB | `61a03c1078730ec4342c4a9796b4bc9ae26f12b325b13accd1dbc4532325bafe` |
+| [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe) (portable) | 9.1 MB | `1f3f675f0423be33c38cf3cec94372d42cf556d44a4f65d537101cf5ddbc2ca0` |
+| [DiskScope_0.0.1_x64-setup.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope_0.0.1_x64-setup.exe) (NSIS installer) | 2.2 MB | `60b10695de26ec134b55259198b1be0eff48aec9f02aba31389003c53641a586` |
+| [DiskScope_0.0.1_x64_en-US.msi](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope_0.0.1_x64_en-US.msi) (MSI installer) | 3.2 MB | `6b9cda0280b0446985cddd171d8aff97469895fe5a597074b9eebe807a29cc65` |
 
 Double-click to run — no Rust or Node.js installation required. No UAC prompt on launch; elevation is requested only when you click **Scan**.
 
