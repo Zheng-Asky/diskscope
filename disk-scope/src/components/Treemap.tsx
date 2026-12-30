@@ -146,7 +146,7 @@ export default function Treemap({ root, onSelect, onDrill, selectedId, hoverPath
     const el = wrapRef.current
     if (!el) return
     const ro = new ResizeObserver(([e]) => {
-      setSize({ w: Math.max(320, e.contentRect.width), h: Math.max(240, e.contentRect.height) })
+      setSize({ w: Math.max(1, e.contentRect.width), h: Math.max(1, e.contentRect.height) })
     })
     ro.observe(el)
     return () => ro.disconnect()

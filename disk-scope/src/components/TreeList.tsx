@@ -23,15 +23,23 @@ interface Props {
 }
 
 const ROW_H = 27
-const VIEW_H = 172 // lower-area (200px) - tree-head (28px)
 
 export default function TreeList({ node, onSelect, onDrill, selectedId, filterCategory, criteria,
   hoverPath, onHoverPath, onCleanup, multiSelectedIds, onToggleMultiSelect }: Props) {
   const { t } = useI18n()
   const [hoverNode, setHoverNode] = useState<FileNode | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
+  const [viewH, setViewH] = useState(172)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const tipRef = useRef<HTMLDivElement>(null)
   const pointerRef = useRef({ x: 0, y: 0 })
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setViewH(Math.max(ROW_H, e.contentRect.height)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const placeTip = (x: number, y: number) => {
     pointerRef.current = { x, y }
     if (tipRef.current) {
@@ -64,7 +72,7 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
   useEffect(() => { setScrollTop(0) }, [node, filterCategory, matcher])
   // Virtual scrolling: render only the visible window plus a small buffer.
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 3)
-  const end = Math.min(rows.length, start + Math.ceil(VIEW_H / ROW_H) + 6)
+  const end = Math.min(rows.length, start + Math.ceil(viewH / ROW_H) + 6)
   const visible = rows.slice(start, end)
 
   return (
@@ -72,7 +80,7 @@ export default function TreeList({ node, onSelect, onDrill, selectedId, filterCa
       <div className="tree-head">
         <span>{t('view.name')}</span><span>{t('view.size')}</span><span>{t('view.fileCount')}</span><span>{t('view.modified')}</span>
       </div>
-      <div className="tree-body" style={{ height: VIEW_H, flex: 'none', overflowY: 'auto' }}
+      <div ref={bodyRef} className="tree-body"
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
         {rows.length === 0 && <div className="empty-row">{t('view.noMatch')}</div>}
         <div style={{ height: rows.length * ROW_H, position: 'relative' }}>
