@@ -280,11 +280,14 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
                 let lower = safe_path.to_string_lossy().to_lowercase().replace('/', "\\");
                 let trimmed = lower.trim_end_matches('\\').to_string();
                 if covered_by_parent(&trimmed, &deleted_dirs) { continue }
-                if safe_path.is_dir() { deleted_dirs.push(trimmed); }
+                let is_dir = safe_path.is_dir();
                 let recyclable = recycle_supported(&safe_path);
                 let size = dir_size(&safe_path);
                 match move_to_recycle_bin(&safe_path) {
                     Ok(()) => {
+                        // Only record a deleted directory after the operation actually succeeds;
+                        // otherwise a failed parent would suppress valid cleanup of its children.
+                        if is_dir { deleted_dirs.push(trimmed); }
                         succeeded += 1;
                         freed = freed.saturating_add(size);
                         all_recyclable &= recyclable;

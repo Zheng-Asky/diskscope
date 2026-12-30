@@ -11,6 +11,8 @@ import { useI18n } from '../i18n'
 import { useEscape } from '../useEscape'
 
 type Tab = 'dup' | 'big' | 'temp'
+// Stable reference so the keep-selection effect cannot loop when duplicateGroups is absent.
+const EMPTY_GROUPS: HashResult['groups'] = []
 
 interface Props {
   result: ScanResult
@@ -30,7 +32,7 @@ export default function GovernancePanel({ result, index, tempExtensions, onClose
   const [hashError, setHashError] = useState('')
   useEscape(onClose)
 
-  const candidates = result.duplicateGroups || []
+  const candidates = result.duplicateGroups || EMPTY_GROUPS
   const activeDups = hashState ? hashState.groups : candidates
   const big = useMemo(() => collectBigFiles(result), [result])
   const temps = useMemo(() => collectTempFiles(result.root, { extensions: tempExtensions }), [result, tempExtensions])

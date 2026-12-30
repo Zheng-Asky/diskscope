@@ -88,6 +88,8 @@ try {
   const loaded = await api('/api/snapshots/load', { method: 'POST', body: JSON.stringify({ id: saved.body.id }) })
   assert.equal(loaded.status, 200)
   assert.equal(loaded.body.name, 'e2e')
+  const emptyId = await api('/api/snapshots/load', { method: 'POST', body: JSON.stringify({ id: '!!' }) })
+  assert.equal(emptyId.status, 400)
   const listed = await api('/api/snapshots')
   assert.ok(listed.body.snapshots.some((s) => s.id === saved.body.id))
 

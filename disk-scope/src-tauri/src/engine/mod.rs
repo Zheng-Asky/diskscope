@@ -88,7 +88,10 @@ impl ScanControl {
         }
     }
     /// Active scan time in milliseconds, excluding any time spent paused.
+    /// Holds `pause_lock` so a concurrent pause/resume settlement cannot produce
+    /// a transient reading that includes the paused interval.
     pub fn elapsed_ms(&self) -> u64 {
+        let _guard = self.pause_lock.lock().unwrap_or_else(|e| e.into_inner());
         let total = self.paused_total_ms.load(Ordering::Relaxed);
         if self.is_paused() {
             self.pause_started_ms.load(Ordering::Relaxed).saturating_sub(total)

@@ -29,6 +29,9 @@ All notable changes to DiskScope are documented here. Format follows [Keep a Cha
 - **Parallel scan event subscription**: the four Tauri event listeners are subscribed in parallel (3s total fallback instead of up to 12s), and subscriptions that resolve after a timeout are released immediately.
 - **Disk health descriptor bounds**: string offsets in `STORAGE_DEVICE_DESCRIPTOR` must lie past the 36-byte header.
 - **Hash dedupe authorization cache**: batch hash dedupe shares one reparse-prefix `RiskCache` across all candidate paths.
+- **Cleanup parent coverage**: a directory is recorded as deleted only after the Recycle Bin operation succeeds, so a failed parent no longer suppresses cleanup of its children.
+- **Governance render stability**: a stable empty-array fallback prevents a render loop when a snapshot omits `duplicateGroups`.
+- **Pause timing consistency**: `ScanControl::elapsed_ms` reads under `pause_lock` so concurrent pause/resume settlement cannot transiently include paused time.
 
 ## [0.0.1] - 2026-12-25
 
