@@ -9,6 +9,10 @@ All notable changes to DiskScope are documented here. Format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-30
+
+Third full-project audit: safety boundaries, concurrency, and hot-path allocations.
+
 ### Fixed
 - **Duplicate cleanup keeper safety**: `duplicateCleanupPaths` now compares keeper and candidate paths case-insensitively (Windows paths are case-insensitive) and skips a group entirely when no keeper is chosen, preventing accidental deletion of the retained copy.
 - **Report blob leak**: closing the Report Center now revokes any pending download blob URLs, not only their timers.

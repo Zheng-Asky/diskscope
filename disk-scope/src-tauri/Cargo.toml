@@ -3,7 +3,7 @@
 
 [package]
 name = "diskscope"
-version = "0.0.2"
+version = "0.0.3"
 description = "DiskScope - fast, auditable disk space analyzer"
 authors = ["DiskScope"]
 edition = "2021"

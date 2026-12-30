@@ -5,7 +5,7 @@ Licensed under the MIT License (see LICENSE).
 
 # DiskScope · Visual Disk Space Analyzer
 
-[![Version](https://img.shields.io/badge/version-0.0.2-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.3-blue.svg)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4.svg)](./README.md)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%202%20%2B%20React-orange.svg)](./disk-scope)
@@ -20,7 +20,7 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ## ✨ Why DiskScope
 
-| Capability | DiskScope 0.0.2 |
+| Capability | DiskScope 0.0.3 |
 |---|---|
 | **Scan speed** | Direct NTFS `$MFT` parsing (`FSCTL_GET_NTFS_VOLUME_DATA`, batched MFT records, USA fixup) — ~seconds for 410k files as admin; automatic graceful fallback to recursive traversal under standard privileges |
 | **UAC experience** | Launching **never prompts UAC**; clicking *Scan* silently checks privileges and requests elevation once only when needed, then resumes scanning automatically; scans support pause / resume / cancel |
@@ -65,13 +65,13 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ## 📦 Direct Download (No Build Needed)
 
-Download from the [v0.0.2 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.2) (Windows 10/11 x64):
+Download from the [v0.0.3 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.3) (Windows 10/11 x64):
 
 | Asset | Size | SHA-256 |
 |---|---|---|
-| [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.2/DiskScope.exe) (portable) | 10.2 MB | `249f75a928bbbd29980cda9d1755d55b2ac82ecd5734a9556d55e4e91ba0b7e3` |
-| [DiskScope_0.0.2_x64-setup.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.2/DiskScope_0.0.2_x64-setup.exe) (NSIS installer) | 2.3 MB | `46bd941811d3e7bd50135e0d42592e7f61045ece7e9b2f363de928750cd6be22` |
-| [DiskScope_0.0.2_x64_en-US.msi](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.2/DiskScope_0.0.2_x64_en-US.msi) (MSI installer) | 3.5 MB | `a2bb52167e884cf483b744f37f8d5c5686393b5ee9e4da76fe25ea70faeef609` |
+| [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.3/DiskScope.exe) (portable) | 10.2 MB | `0664ab959390bb2a0bb73448f75749344692a34deb93fffcc73c0480cebd4941` |
+| [DiskScope_0.0.3_x64-setup.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.3/DiskScope_0.0.3_x64-setup.exe) (NSIS installer) | 2.3 MB | `522fe84351d891a59690a43dd4345ac024797d4f5d2343842e353e54d98a324f` |
+| [DiskScope_0.0.3_x64_en-US.msi](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.3/DiskScope_0.0.3_x64_en-US.msi) (MSI installer) | 3.5 MB | `3cea08969da1feb54516900dba701ae5a73855a345164863d4168d149de2b483` |
 
 Double-click to run — no Rust or Node.js installation required. No UAC prompt on launch; elevation is requested only when you click **Scan**.
 
@@ -166,7 +166,8 @@ The search panel validates syntax live: on error it shows a clear message and st
 
 ## 🗺 Roadmap
 
-- **v0.0.2 (current)**: installed applications & Windows uninstall handoff, block-style treemap, multi-volume strip, pause/resume, configurable double-click action, EFU/JSON export, mapped network drive recovery, async IPC & event permissions, bottom layout hardening, 10-language UI
+- **v0.0.3 (current)**: three audit rounds of safety hardening and performance optimizations, cleanup parent-coverage fix, prototype-key query/report/locale safety, elevated readiness handshake, parallel scan event subscription, 10-language key & placeholder parity
+- **v0.0.2**: installed applications & Windows uninstall handoff, block-style treemap, multi-volume strip, pause/resume, configurable double-click action, EFU/JSON export, mapped network drive recovery, async IPC & event permissions, bottom layout hardening, 10-language UI
 - **v0.0.1**: MFT fast scan, three views, Everything-style search, Recycle Bin cleanup, SHA-256 dedupe, report center, snapshots / trends / scheduling
 - **v0.1.0**: Drag-and-drop folder scan, keyboard shortcut system, incremental scan acceleration
 - **v0.2.0**: Cross-platform scanner backends (macOS / Linux), space-over-time machine, folder rule engine
@@ -176,7 +177,7 @@ The search panel validates syntax live: on error it shows a clear message and st
 
 ## 🤝 Build DiskScope With Us
 
-This is **v0.0.2 — still early days**. There is plenty left to shape. Whether you write Rust systems code, craft React UIs, design interfaces, or simply have a "this felt awkward when I used it" note — **you are welcome here** 🌱
+This is **v0.0.3 — still early days**. There is plenty left to shape. Whether you write Rust systems code, craft React UIs, design interfaces, or simply have a "this felt awkward when I used it" note — **you are welcome here** 🌱
 
 ### Good First Issues
 
