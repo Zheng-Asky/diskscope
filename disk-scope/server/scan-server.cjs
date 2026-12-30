@@ -280,6 +280,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req, res)
       if (!body) return
       const id = String(body.id || '').replace(/[^\w-]/g, '')
+      if (!id) return json(req, res, 400, { error: 'Invalid snapshot ID' })
       const gz = path.join(SNAPSHOT_DIR, `${id}.json.gz`)
       const plain = path.join(SNAPSHOT_DIR, `${id}.json`)
       const file = fs.existsSync(gz) ? gz : plain
@@ -336,6 +337,7 @@ const server = http.createServer(async (req, res) => {
       const candidates = body.candidates || []
       const byHash = new Map()
       let hashed = 0, failed = 0
+      const buf = Buffer.alloc(1024 * 1024)
 
       for (const g of candidates) {
         const inner = new Map()
@@ -345,7 +347,6 @@ const server = http.createServer(async (req, res) => {
           try {
             const h = crypto.createHash('sha256')
             fd = fs.openSync(p, 'r')
-            const buf = Buffer.alloc(1024 * 1024)
             let n
             while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) h.update(buf.subarray(0, n))
             const hex = h.digest('hex')

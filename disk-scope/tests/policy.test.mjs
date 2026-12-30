@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(os.tmpdir(), `diskscope-policy-${process.pid}.mjs`)
 await build({
   stdin: {
-    contents: `export { api, parseUncRoots, parseCloudRoots } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv, generateEfuReport } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles } from './src/governance.ts'`,
+    contents: `export { api, parseUncRoots, parseCloudRoots } from './src/api.ts'; export { categorize } from './src/types.ts'; export { generateHtmlReport, generateCsvReport, generateJsonReport, generateCleanupLogCsv, generateEfuReport } from './src/report.ts'; export { compileEverythingQuery } from './src/everything-query.ts'; export { collectAgingFiles, collectTempFiles, duplicateCleanupPaths } from './src/governance.ts'`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -167,5 +167,10 @@ const phase2Root = { ...result.root, children: [old, fresh, customTemp] }
 assert.deepEqual(M.collectAgingFiles(phase2Root, 180).map((x) => x.name), ['old.dat'])
 assert.equal(M.collectTempFiles(phase2Root).length, 0)
 assert.equal(M.collectTempFiles(phase2Root, { extensions: ['zzcache'] })[0].node.name, 'x.zzcache')
+
+// Duplicate cleanup: Windows paths are case-insensitive, and a missing keeper must never delete the whole group.
+const dupGroup = [{ hash: 'h1', size: 1024, files: ['C:\\Data\\A.bin', 'c:\\data\\a.bin', 'C:\\Data\\B.bin'] }]
+assert.deepEqual(M.duplicateCleanupPaths(dupGroup, { h1: 'C:\\Data\\A.bin' }).paths, ['C:\\Data\\B.bin'])
+assert.deepEqual(M.duplicateCleanupPaths(dupGroup, {}).paths, [])
 
 console.log('✅ All shared policy assertions passed')

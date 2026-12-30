@@ -68,34 +68,45 @@ pub struct MftEntry {
     pub atime: u64,
 }
 
-/// Fix the USA (Update Sequence Array) of an MFT record and return a safely parsable copy.
+/// Fix the USA (Update Sequence Array) of an MFT record into a caller-owned buffer.
 /// Sector size is derived from record_size / (usa_count - 1) so 4Kn volumes work correctly.
-fn fixup_record(record: &[u8]) -> Vec<u8> {
-    if record.len() < 48 || &record[0..4] != b"FILE" { return Vec::new() }
+/// Reusing `out` across records avoids one heap allocation and 1 KiB copy per MFT record.
+fn fixup_record_into(record: &[u8], out: &mut Vec<u8>) -> bool {
+    if record.len() < 48 || &record[0..4] != b"FILE" { return false }
     let usa_offset = u16::from_le_bytes([record[4], record[5]]) as usize;
     let usa_count = u16::from_le_bytes([record[6], record[7]]) as usize;
-    if usa_count < 2 || usa_count > 64 { return Vec::new() }
+    if usa_count < 2 || usa_count > 64 { return false }
     let usa_bytes = usa_count * 2;
-    if usa_offset < 48 || usa_offset + usa_bytes > record.len() { return Vec::new() }
+    if usa_offset < 48 || usa_offset + usa_bytes > record.len() { return false }
 
     let sectors = usa_count - 1;
-    if record.len() % sectors != 0 { return Vec::new() }
+    if record.len() % sectors != 0 { return false }
     let sector_size = record.len() / sectors;
-    if sector_size < 512 || sector_size % 512 != 0 { return Vec::new() }
+    if sector_size < 512 || sector_size % 512 != 0 { return false }
 
     let usa_seq = u16::from_le_bytes([record[usa_offset], record[usa_offset + 1]]);
-    let mut buf = record.to_vec();
-    // USA[0] is the sequence number; each following 2 bytes hold the original last 2 bytes of the sector
+    // Validate all sector tails before copying so malformed records allocate nothing.
     for i in 0..sectors {
         let end = (i + 1) * sector_size - 2;
         let fixup_pos = usa_offset + 2 + i * 2;
-        if end + 2 > buf.len() || fixup_pos + 2 > buf.len() { return Vec::new() }
-        // Verify the sector tail carries the update sequence number before applying the fixup
-        if u16::from_le_bytes([buf[end], buf[end + 1]]) != usa_seq { return Vec::new() }
-        buf[end] = buf[fixup_pos];
-        buf[end + 1] = buf[fixup_pos + 1];
+        if end + 2 > record.len() || fixup_pos + 2 > record.len() { return false }
+        if u16::from_le_bytes([record[end], record[end + 1]]) != usa_seq { return false }
     }
-    buf
+    out.clear();
+    out.extend_from_slice(record);
+    // USA[0] is the sequence number; each following 2 bytes hold the original last 2 bytes of the sector.
+    for i in 0..sectors {
+        let end = (i + 1) * sector_size - 2;
+        let fixup_pos = usa_offset + 2 + i * 2;
+        out[end] = record[fixup_pos];
+        out[end + 1] = record[fixup_pos + 1];
+    }
+    true
+}
+
+fn fixup_record(record: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    if fixup_record_into(record, &mut out) { out } else { Vec::new() }
 }
 
 /// Parse one MFT FILE record: extract filename, parent reference, size, timestamp, and directory flag.
@@ -279,12 +290,13 @@ pub(crate) fn parse_mft_runs(record: &[u8], cluster_bytes: u64) -> Option<Vec<Mf
 fn parse_records_parallel(buf: &[u8], record_size: usize, start_ref: u64, count: usize) -> Vec<MftEntry> {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
     if count < 512 || threads <= 1 {
+        let mut fixed = Vec::with_capacity(record_size);
         return (0..count).filter_map(|i| {
             let s = i * record_size;
             let e = s + record_size;
             if e > buf.len() { return None }
-            let fixed = fixup_record(&buf[s..e]);
-            if fixed.is_empty() { None } else { parse_file_record(&fixed, start_ref + i as u64) }
+            if !fixup_record_into(&buf[s..e], &mut fixed) { return None }
+            parse_file_record(&fixed, start_ref + i as u64)
         }).collect();
     }
     let stride = (count + threads - 1) / threads;
@@ -294,12 +306,12 @@ fn parse_records_parallel(buf: &[u8], record_size: usize, start_ref: u64, count:
             let to = ((t + 1) * stride).min(count);
             scope.spawn(move || {
                 let mut out = Vec::new();
+                let mut fixed = Vec::with_capacity(record_size);
                 for i in from..to {
                     let s = i * record_size;
                     let e = s + record_size;
                     if e > buf.len() { break }
-                    let fixed = fixup_record(&buf[s..e]);
-                    if fixed.is_empty() { continue }
+                    if !fixup_record_into(&buf[s..e], &mut fixed) { continue }
                     if let Some(entry) = parse_file_record(&fixed, start_ref + i as u64) {
                         out.push(entry);
                     }

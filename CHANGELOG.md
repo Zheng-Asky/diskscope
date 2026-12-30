@@ -7,6 +7,21 @@ Licensed under the MIT License (see LICENSE).
 
 All notable changes to DiskScope are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Duplicate cleanup keeper safety**: `duplicateCleanupPaths` now compares keeper and candidate paths case-insensitively (Windows paths are case-insensitive) and skips a group entirely when no keeper is chosen, preventing accidental deletion of the retained copy.
+- **Report blob leak**: closing the Report Center now revokes any pending download blob URLs, not only their timers.
+
+### Optimized
+- **Batch cleanup safety cache**: `cleanup()` shares one reparse-prefix `RiskCache` across the entire batch instead of creating a new one per path, eliminating repeated `symlink_metadata` syscalls; `resolved_final_path` starts with a 4 KiB buffer and grows only when needed.
+- **Batch owner resolution**: settings are loaded once per `resolve_owners` batch instead of re-reading `settings.json` for every path (up to 4,000 reads per batch).
+- **SHA-256 dedupe buffer reuse**: Rust and Node hash engines allocate the 1 MiB read buffer once per batch instead of per file.
+- **MFT record fixup**: `fixup_record_into` reuses a per-worker buffer across records, avoiding one heap allocation and 1 KiB copy per MFT record; malformed records are validated before copying.
+- **Snapshot diff**: iterates both node maps directly instead of building and sorting a merged key vector for every node.
+- **Recursive traversal**: fast atomic pause check avoids a mutex lock per entry, and file category is computed once per file instead of twice.
+- **Diagnostics & search cache**: `debug_log` creates its directory once; compiled-query LRU refreshes TTL on hits.
+
 ## [0.0.1] - 2026-12-25
 
 First open-source release.

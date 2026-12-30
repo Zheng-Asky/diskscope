@@ -117,8 +117,11 @@ fn owner_of_path(_path: &str) -> Option<String> { None }
 /// Only paths whose owner could be resolved are returned; SID lookups are cached across batches.
 pub fn resolve_owners(paths: Vec<String>) -> HashMap<String, String> {
     let mut out = HashMap::new();
+    if paths.is_empty() { return out }
+    // Load settings once for the whole batch instead of re-reading settings.json per path.
+    let settings = crate::settings::load();
     for p in paths {
-        if out.contains_key(&p) || !crate::commands::is_readable_source(&p) { continue }
+        if out.contains_key(&p) || !crate::commands::is_readable_source_with(&p, &settings) { continue }
         if let Some(owner) = owner_of_path(&p) { out.insert(p, owner); }
     }
     out

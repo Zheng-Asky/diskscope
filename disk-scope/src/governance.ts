@@ -86,8 +86,13 @@ export function duplicateCleanupPaths(
   let bytes = 0
   for (const g of groups) {
     const keeper = keep[g.hash]
+    // Without an explicit keeper, skip the whole group rather than deleting every copy.
+    if (!keeper) continue
+    const lowerKeeper = keeper.toLowerCase()
+    // Windows paths are case-insensitive: compare normalized so a keeper differing only
+    // in letter casing is never queued for deletion alongside its duplicates.
     for (const f of g.files) {
-      if (f !== keeper) { paths.push(f); bytes += g.size }
+      if (f.toLowerCase() !== lowerKeeper) { paths.push(f); bytes += g.size }
     }
   }
   return { paths, bytes }

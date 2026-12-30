@@ -136,8 +136,14 @@ fn resolved_final_path(path: &Path) -> Option<String> {
             None,
         )
     }.ok()?;
-    let mut buf = vec![0u16; 32768];
-    let len = unsafe { GetFinalPathNameByHandleW(handle, &mut buf, GETFINALPATHNAMEBYHANDLE_FLAGS(0)) };
+    // Most paths fit in 4 KiB; grow only when Windows reports a longer final path
+    // instead of allocating a 64 KiB buffer for every safety check.
+    let mut buf = vec![0u16; 4096];
+    let mut len = unsafe { GetFinalPathNameByHandleW(handle, &mut buf, GETFINALPATHNAMEBYHANDLE_FLAGS(0)) };
+    if len as usize >= buf.len() {
+        buf.resize(len as usize + 1, 0);
+        len = unsafe { GetFinalPathNameByHandleW(handle, &mut buf, GETFINALPATHNAMEBYHANDLE_FLAGS(0)) };
+    }
     unsafe { let _ = CloseHandle(handle); }
     if len == 0 || len as usize >= buf.len() { return None }
     let s = String::from_utf16_lossy(&buf[..len as usize]);
@@ -259,9 +265,13 @@ pub fn cleanup(paths: Vec<String>) -> CleanupResult {
     let mut all_recyclable = true;
     let mut deleted_dirs: Vec<String> = Vec::new();
     let mut succeeded_paths: Vec<String> = Vec::new();
+    // Share the reparse-prefix cache across the whole batch: sibling paths in a cleanup
+    // list hit the same parent directories, so a per-path cache would repeat thousands of
+    // identical symlink_metadata syscalls.
+    let mut risk_cache = RiskCache::new();
 
     for path in paths {
-        match is_safe_to_delete(&path) {
+        match is_safe_to_delete_cached(&path, &mut risk_cache) {
             Err(msg) => {
                 failed += 1;
                 results.push(CleanupItemResult { path, ok: false, message: msg });

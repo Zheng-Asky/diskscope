@@ -102,7 +102,8 @@ function compileQueryCached(text: string, defaultPathMode: boolean): CachedQuery
   const cacheable = !DATE_QUERY.test(text)
   const hit = queryCache.get(key)
   if (hit && cacheable && Date.now() - hit.at < QUERY_CACHE_TTL) {
-    // Refresh recency so the cache behaves as true LRU
+    // Refresh both recency and TTL so frequently used queries stay cached as true LRU
+    hit.at = Date.now()
     queryCache.delete(key)
     queryCache.set(key, hit)
     return hit

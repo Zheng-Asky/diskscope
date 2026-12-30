@@ -15,7 +15,7 @@ interface Props {
   onClose: () => void
 }
 
-function download(content: string, filename: string, mime: string): number {
+function download(content: string, filename: string, mime: string): () => void {
   const blob = new Blob([content], { type: mime })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -25,7 +25,8 @@ function download(content: string, filename: string, mime: string): number {
   a.click()
   document.body.removeChild(a)
   // WebView2 may start the download asynchronously; delay URL revocation.
-  return window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+  const timer = window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+  return () => { window.clearTimeout(timer); URL.revokeObjectURL(url) }
 }
 
 export default function ReportPanel({ result, diff, onClose }: Props) {
@@ -37,12 +38,13 @@ export default function ReportPanel({ result, diff, onClose }: Props) {
   const [logs, setLogs] = useState<CleanupLogEntry[]>([])
   const printRef = useRef<HTMLIFrameElement>(null)
   useEscape(onClose)
-  const revokeTimers = useRef<number[]>([])
+  const revokeFns = useRef<(() => void)[]>([])
   useEffect(() => () => {
-    for (const id of revokeTimers.current) window.clearTimeout(id)
+    // Revoke any blob URL still pending when the panel closes, not just its timer.
+    for (const fn of revokeFns.current) fn()
   }, [])
   const triggerDownload = (content: string, filename: string, mime: string) => {
-    revokeTimers.current.push(download(content, filename, mime))
+    revokeFns.current.push(download(content, filename, mime))
   }
 
   // Generate reports in the frontend so HTML / CSV always match the current UI language

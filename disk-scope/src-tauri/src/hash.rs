@@ -17,13 +17,13 @@ pub struct HashResult {
     pub failed: usize,
 }
 
-/// Streaming SHA-256 with a heap-allocated 1 MiB buffer (avoids 1 MiB stack frames on worker threads).
-fn file_sha256(path: &str) -> Result<String, String> {
+/// Streaming SHA-256 using a caller-owned 1 MiB buffer (avoids 1 MiB stack frames
+/// and repeated zero-initialization of a megabyte for every candidate file).
+fn file_sha256(path: &str, buf: &mut [u8]) -> Result<String, String> {
     let mut file = File::open(path).map_err(|e| format!("Open failed: {}", e))?;
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1024 * 1024];
     loop {
-        let n = file.read(&mut buf).map_err(|e| format!("Read failed: {}", e))?;
+        let n = file.read(buf).map_err(|e| format!("Read failed: {}", e))?;
         if n == 0 { break }
         hasher.update(&buf[..n]);
     }
@@ -36,11 +36,12 @@ pub fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> HashResult {
     let mut by_hash: HashMap<String, (u64, Vec<String>)> = HashMap::new();
     let mut hashed = 0usize;
     let mut failed = 0usize;
+    let mut buf = vec![0u8; 1024 * 1024];
 
     for group in candidates {
         let mut path_hashes: Vec<(String, String)> = Vec::new();
         for path in &group.files {
-            match file_sha256(path) {
+            match file_sha256(path, &mut buf) {
                 Ok(h) => { hashed += 1; path_hashes.push((h, path.clone())) }
                 Err(_) => { failed += 1 }
             }

@@ -45,6 +45,12 @@ pub(crate) fn is_authorized_file(path: &str) -> bool {
 /// Readable-metadata boundary for owner lookups: scanned roots plus registered
 /// UNC/cloud sources (network/cloud stays read-only but owner metadata is safe to read).
 pub(crate) fn is_readable_source(path: &str) -> bool {
+    is_readable_source_with(path, &crate::settings::load())
+}
+
+/// Pure readability boundary against explicit settings (for batch owner resolution,
+/// which loads settings once instead of re-reading the JSON file for every path).
+pub(crate) fn is_readable_source_with(path: &str, settings: &crate::settings::AppSettings) -> bool {
     let lower = path.replace('/', "\\").to_ascii_lowercase();
     if lower.len() < 3 || (!lower.as_bytes()[0].is_ascii_alphabetic() && !lower.starts_with(r"\\")) {
         return false;
@@ -55,7 +61,6 @@ pub(crate) fn is_readable_source(path: &str) -> bool {
     {
         return true;
     }
-    let settings = crate::settings::load();
     for r in settings.unc_roots.iter()
         .chain(settings.cloud_roots.iter())
         .map(|s| s.as_str())
@@ -95,11 +100,13 @@ pub fn log_ui(msg: String) {
 }
 
 pub(crate) fn debug_log(msg: &str) {
+    static DEBUG_DIR_READY: OnceLock<bool> = OnceLock::new();
     if let Ok(appdata) = std::env::var("APPDATA") {
         let dir = std::path::PathBuf::from(appdata).join("DiskScope");
-        if std::fs::create_dir_all(&dir).is_ok() {
+        // create_dir_all is a no-op only after repeated syscalls; remember success once.
+        if *DEBUG_DIR_READY.get_or_init(|| fs::create_dir_all(&dir).is_ok()) {
             let line = format!("{} {}\n", now_ms(), msg);
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("debug.log")) {
+            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(dir.join("debug.log")) {
                 use std::io::Write;
                 let _ = f.write_all(line.as_bytes());
             }
@@ -644,23 +651,32 @@ pub(crate) fn diff_results(before: &ScanResult, after: &ScanResult) -> Result<Ve
     flatten(&before.root, &mut before_map);
     flatten(&after.root, &mut after_map);
 
-    let mut keys: Vec<&String> = before_map.keys().chain(after_map.keys()).collect();
-    keys.sort(); keys.dedup();
+    // Iterate the two maps directly instead of merging/sorting every key upfront:
+    // on a 400k-node volume this removes one large Vec allocation and O(n log n) sort.
     let mut out = Vec::new();
-    for k in keys {
-        if k == "__total_usage__" { continue }
-        let b = before_map.get(k).map(|x| x.1).unwrap_or(0);
-        let a = after_map.get(k).map(|x| x.1).unwrap_or(0);
+    let push = |k: &String, b: u64, a: u64,
+                display: &str, out: &mut Vec<DiffEntry>| {
+        if k == "__total_usage__" || b == a { return }
         let delta = (a as i128 - b as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
-        if delta == 0 { continue }
         let kind = if b == 0 { "added" } else if a == 0 { "removed" }
                    else if delta > 0 { "grown" } else { "shrunk" };
-        let display_path = after_map.get(k).or_else(|| before_map.get(k)).map(|x| x.0.clone()).unwrap_or_else(|| k.clone());
         out.push(DiffEntry {
-            name: node_display_name(&display_path),
-            path: display_path,
+            name: node_display_name(display),
+            path: display.to_string(),
             kind: kind.into(), delta, before: b, after: a,
         });
+    };
+    for (k, (display_before, b)) in &before_map {
+        let (a, display) = match after_map.get(k) {
+            Some((display_after, a)) => (*a, display_after.as_str()),
+            None => (0, display_before.as_str()),
+        };
+        push(k, *b, a, display, &mut out);
+    }
+    for (k, (display_after, a)) in &after_map {
+        if !before_map.contains_key(k) {
+            push(k, 0, *a, display_after, &mut out);
+        }
     }
     // Total-level change: only when meta.totalBytes differs from the root node total
     // (the tree may be pruned), using a dedicated key to avoid duplicate rows.

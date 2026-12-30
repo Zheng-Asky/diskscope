@@ -31,10 +31,13 @@ pub struct Ctx {
 
 impl Ctx {
     fn check_cancel(&mut self) -> bool {
-        if let Some(c) = &self.control { c.wait_if_paused() }
-        if self.control.as_ref().map(|c| c.canceled()).unwrap_or(false) {
-            self.canceled = true;
-            return true
+        if let Some(c) = &self.control {
+            // Fast atomic check avoids taking the pause mutex on every traversed entry.
+            if c.is_paused() { c.wait_if_paused() }
+            if c.canceled() {
+                self.canceled = true;
+                return true
+            }
         }
         false
     }
@@ -46,10 +49,8 @@ impl Ctx {
 }
 
 /// Record one file's contribution to volume-wide statistics, top files, and duplicate candidates.
-fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, atime: u64, ctx: &mut Ctx) {
+fn record_file(full: &Path, fname: &str, size: u64, mtime: u64, atime: u64, cat: FileCategory, ctx: &mut Ctx) {
     let fpath = full.to_string_lossy().into_owned();
-    let ext = full.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-    let cat = FileCategory::from_ext(&ext);
     ctx.file_count += 1;
     ctx.total_bytes = ctx.total_bytes.saturating_add(size);
     let s = ctx.type_stats.entry(cat).or_insert((0, 0));
@@ -92,7 +93,9 @@ fn walk_bounded(dir: &Path, depth: usize, ctx: &mut Ctx, max_files: usize) -> (u
             let meta = match entry.metadata() { Ok(m) => m, Err(_) => continue };
             let size = meta.len();
             let (mt, at) = file_times(&meta);
-            record_file(&full, &fname, size, mt, at, ctx);
+            let ext = full.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+            let cat = FileCategory::from_ext(&ext);
+            record_file(&full, &fname, size, mt, at, cat, ctx);
             total = total.saturating_add(size);
             files += 1;
             mtime = mtime.max(mt);
@@ -178,7 +181,7 @@ fn walk(dir: &Path, depth: usize, ctx: &mut Ctx, max_depth: usize, max_files: us
                 node_type: "file".into(), size, total: size, file_count: 1,
                 mtime, atime, category: cat, children: None,
             });
-            record_file(&full, &fname, size, mtime, atime, ctx);
+            record_file(&full, &fname, size, mtime, atime, cat, ctx);
         }
     }
     Some(node)
