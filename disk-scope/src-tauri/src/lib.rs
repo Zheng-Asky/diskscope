@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
+mod apps;
 mod audit;
 mod cleanup;
 mod commands;
@@ -59,6 +60,8 @@ pub fn run(pending_scan: Option<String>) {
             commands::schedule_status,
             commands::get_settings,
             commands::save_settings,
+            commands::list_installed_apps,
+            commands::open_uninstall_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

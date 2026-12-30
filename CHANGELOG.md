@@ -39,6 +39,8 @@ First open-source release.
 - **Event channel fix**: add Tauri 2 `capabilities/default.json` granting `core:event:allow-listen` / `allow-unlisten` / `allow-emit` / `allow-emit-to` so `listen('scan-progress'|'scan-complete')` succeeds and real-time progress, pause, and resume work; keep the bounded-timeout direct `scan_drive` fallback for resilience.
 - **Mapped network drives after elevation**: discover `HKCU\Network` drive mappings (persisted in settings) and expose them as read-only UNC sources when Windows hides standard-user drive letters from elevated processes; validate and scan them via their UNC paths.
 - **Treemap tile mode**: switch the Treemap to WizTree-style solid, edge-to-edge square tiles colored by dominant file type (including folders), top-left labels with size, 2-level nesting, and sliver suppression; fix the `dm:today` search test around midnight.
+- **Installed applications & uninstall handoff**: read-only enumeration of `HKLM`, `WOW6432Node` and `HKCU` Uninstall registry entries (name, version, publisher, install date, registered size, source) with search, sorting, and size totals; opens Windows Apps & features for user-confirmed uninstallation without executing third-party uninstall commands; open install folder and add install location to the cleanup list (Recycle Bin + risk check + audit + undo); 10 locales updated.
+- **Review fixes**: Explorer reveal now opens directories instead of selecting them, mapped network drive metadata stays in sync with `HKCU\Network` when mappings are removed, and scan event timeout timers are cleared on settle.
 - **Documentation & license**: README, contributing guide, code of conduct, MIT license.
 
 [0.0.1]: https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1

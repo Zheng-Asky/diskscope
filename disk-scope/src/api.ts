@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Asky Zheng. All rights reserved.
 // Licensed under the MIT License (see LICENSE).
 
-import type { DriveInfo, DiskHealth, ScanResult, Snapshot, DiffEntry, CleanupResult, CleanupLogEntry, HashResult, ScheduleConfig } from './types'
+import type { DriveInfo, DiskHealth, ScanResult, Snapshot, DiffEntry, CleanupResult, CleanupLogEntry, HashResult, ScheduleConfig, InstalledApp } from './types'
 import { t } from './i18n'
 import { generateHtmlReport, generateCsvReport } from './report'
 import policy from '../shared/policy.json'
@@ -162,7 +162,11 @@ export const api = {
     if (!isTauri()) return api.scan(drive)
     const trace = (m: string) => { void api.logUi(`scanAsync ${m} drive=${drive}`) }
     const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
-      Promise.race([p, new Promise<T>((_, rej) => window.setTimeout(() => rej(new Error(`timeout ${label}`)), ms))])
+      new Promise<T>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error(`timeout ${label}`)), ms)
+        p.then((v) => { window.clearTimeout(timer); resolve(v) },
+          (e) => { window.clearTimeout(timer); reject(e) })
+      })
     trace('start')
     let unProgress: (() => void) | undefined
     let unDone: (() => void) | undefined
@@ -352,5 +356,16 @@ export const api = {
   scheduleStatus: async (): Promise<boolean> => {
     if (isTauri()) return invoke<boolean>('schedule_status')
     return false
+  },
+
+  installedApps: async (): Promise<InstalledApp[]> => {
+    if (isTauri()) return invoke<InstalledApp[]>('list_installed_apps')
+    try { return (await req<{ apps: InstalledApp[] }>('/api/installed-apps')).apps }
+    catch { return [] }
+  },
+
+  openUninstallSettings: async (): Promise<void> => {
+    if (isTauri()) return invoke<void>('open_uninstall_settings')
+    throw new Error(t('apps.desktopOnly'))
   },
 }

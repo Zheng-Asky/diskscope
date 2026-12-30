@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, DEFAULT_SETTINGS, type AppSettings } from './api'
-import type { DriveInfo, DiskHealth, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult } from './types'
+import type { DriveInfo, DiskHealth, FileNode, ScanResult, Snapshot, DiffEntry, FileCategory, CleanupResult, InstalledApp } from './types'
 import { CATEGORY_COLOR_INDEX, formatBytes, formatDate } from './types'
 import { EMPTY_CRITERIA, buildIndex, type SearchCriteria, type SearchIndex } from './search'
 import { useI18n, LOCALES, type Locale, type MessageKey } from './i18n'
@@ -21,6 +21,7 @@ import SmartFolders, { loadSmartFolders, saveSmartFolders, type SmartFolder } fr
 import TrendPanel from './components/TrendPanel'
 import SchedulePanel from './components/SchedulePanel'
 import SettingsPanel from './components/SettingsPanel'
+import InstalledAppsPanel from './components/InstalledAppsPanel'
 
 type ViewMode = 'treemap' | 'sunburst' | 'block'
 
@@ -146,6 +147,7 @@ export default function App() {
   const [showTrend, setShowTrend] = useState(false)
   const [showSchedule, setShowSchedule] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [showApps, setShowApps] = useState(false)
   const [showGovernance, setShowGovernance] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
@@ -401,12 +403,12 @@ export default function App() {
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && undoCount > 0 &&
-          !showTrend && !showGovernance && !showReport && !showSchedule && !showSettings && !showCleanup && !showHelp) {
+          !showTrend && !showGovernance && !showReport && !showSchedule && !showSettings && !showApps && !showCleanup && !showHelp) {
         e.preventDefault()
         void doUndo()
         return
       }
-      if (e.altKey && e.key === 'ArrowLeft' && !showTrend && !showGovernance && !showReport && !showSchedule && !showSettings && !showCleanup && !showHelp) {
+      if (e.altKey && e.key === 'ArrowLeft' && !showTrend && !showGovernance && !showReport && !showSchedule && !showSettings && !showApps && !showCleanup && !showHelp) {
         e.preventDefault()
         goUp()
         return
@@ -417,13 +419,13 @@ export default function App() {
         if (snapMenu) { setSnapMenu(null); return }
         if (showHelp) { setShowHelp(false); return }
         // A modal handles its own Escape; do not also navigate up in the background view.
-        if (showTrend || showGovernance || showReport || showSchedule || showSettings || showCleanup) return
+        if (showTrend || showGovernance || showReport || showSchedule || showSettings || showApps || showCleanup) return
         goUp()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showSettings, showCleanup, showHelp, undoCount, doUndo])
+  }, [goUp, deleteTarget, deleting, snapMenu, showTrend, showGovernance, showReport, showSchedule, showSettings, showApps, showCleanup, showHelp, undoCount, doUndo])
 
   const saveSnapshot = async () => {
     if (!result) return notify(t('side.scanFirst'))
@@ -506,13 +508,18 @@ export default function App() {
   // Add to cleanup list (batched risk check) — shared for nodes or paths.
   // Virtual "Other N items" nodes represent aggregated children and are never deletable.
   const RISK_BATCH = 200
-  const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string; nodeType?: FileNode['type'] }[]) => {
+  const addCleanupItems = useCallback((items: { path: string; name: string; size: number; category: string; nodeType?: FileNode['type'] }[],
+    opts?: { allowExternalLocal?: boolean }) => {
     const sourceKind = drives.find((x) => x.name.toLowerCase() === drive.toLowerCase())?.kind
-    if (sourceKind === 'unc' || sourceKind === 'cloud') {
+    if (!opts?.allowExternalLocal && (sourceKind === 'unc' || sourceKind === 'cloud')) {
       notify(t('side.readOnly'))
       return
     }
-    const candidates = items.filter((n) => n.nodeType !== 'virtual' && !n.path.includes('__others__'))
+    // External sources (e.g. installed app folders) only accept local drive paths.
+    const candidatesPre = opts?.allowExternalLocal
+      ? items.filter((n) => /^[A-Za-z]:\\/.test(n.path) && !n.path.includes('..'))
+      : items
+    const candidates = candidatesPre.filter((n) => n.nodeType !== 'virtual' && !n.path.includes('__others__'))
     if (candidates.length === 0) { notify(t('cleanup.alreadyIn')); setShowCleanup(true); return }
     // Synchronous dedupe via a ref keeps rapid successive adds race-free.
     const added: CleanupItem[] = []
@@ -555,6 +562,16 @@ export default function App() {
       }
     }))
   }, [addCleanupItems, searchIndex])
+
+  const addAppLocation = useCallback((app: InstalledApp) => {
+    addCleanupItems([{
+      path: app.installLocation.trim(),
+      name: app.name,
+      size: app.estimatedSize,
+      category: 'other',
+      nodeType: 'dir',
+    }], { allowExternalLocal: true })
+  }, [addCleanupItems])
 
   const onCleanupExecuted = async (res: CleanupResult) => {
     notify(t('cleanup.doneToast', { n: res.succeeded, size: formatBytes(res.freedBytes) }))
@@ -622,6 +639,7 @@ export default function App() {
           <button className="btn" onClick={() => setShowReport(true)} disabled={!result}>{t('nav.report')}</button>
           <button className="btn" onClick={() => setShowTrend(true)}>{t('nav.trend')}</button>
           <button className="btn" onClick={() => setShowSchedule(true)}>{t('nav.schedule')}</button>
+          <button className="btn" onClick={() => setShowApps(true)}>{t('nav.apps')}</button>
           <button className="btn" onClick={() => setShowSettings(true)}>{t('nav.settings')}</button>
           <button className="btn cleanup-entry" onClick={() => setShowCleanup(true)}>
             {t('nav.cleanupList')}{selectedCount > 0 && <span className="badge-count">{selectedCount}</span>}
@@ -926,6 +944,11 @@ export default function App() {
       {showSchedule && (
         <SchedulePanel drives={drives} drive={drive} onClose={() => setShowSchedule(false)}
           onScheduled={(msg) => notify(msg)} />
+      )}
+
+      {showApps && (
+        <InstalledAppsPanel onClose={() => setShowApps(false)} onNotify={notify}
+          onAddLocation={addAppLocation} />
       )}
 
       {showSettings && (

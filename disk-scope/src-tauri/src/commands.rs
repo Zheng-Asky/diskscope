@@ -808,8 +808,14 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         if path.starts_with(r"\\") || !p.is_absolute() || !p.exists() {
             return Err("Only existing local paths can be revealed in Explorer".into());
         }
+        // Directories open their contents; files are selected in their parent folder.
+        let arg = if p.is_dir() {
+            format!("\"{}\"", path)
+        } else {
+            format!("/select,\"{}\"", path)
+        };
         Command::new("explorer.exe")
-            .arg(format!("/select,\"{}\"", path))
+            .arg(arg)
             .spawn()
             .map_err(|e| format!("Unable to launch Explorer: {}", e))?;
         Ok(())
@@ -941,6 +947,20 @@ pub fn get_settings() -> crate::settings::AppSettings {
     crate::settings::load()
 }
 
+/// Enumerate installed Windows applications from the Uninstall registry views.
+#[tauri::command]
+pub async fn list_installed_apps() -> Vec<crate::apps::InstalledApp> {
+    tauri::async_runtime::spawn_blocking(crate::apps::list_installed_apps)
+        .await.unwrap_or_default()
+}
+
+/// Open Windows' built-in Apps & features page for user-confirmed uninstallation.
+#[tauri::command]
+pub async fn open_uninstall_settings() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(crate::apps::open_uninstall_settings)
+        .await.unwrap_or_else(|e| Err(format!("Task failed: {}", e)))
+}
+
 #[tauri::command]
 pub async fn save_settings(settings: crate::settings::AppSettings) -> Result<crate::settings::AppSettings, String> {
     tauri::async_runtime::spawn_blocking(move || save_settings_blocking(settings))
@@ -959,8 +979,8 @@ fn save_settings_blocking(mut settings: crate::settings::AppSettings) -> Result<
         .filter(|s| seen.insert(s.to_ascii_lowercase()))
         .collect();
     settings.double_click_action = crate::settings::normalize_double_click_action(&settings.double_click_action);
-    let detected = crate::settings::detect_mapped_drives();
-    if !detected.is_empty() { settings.mapped_network_drives = detected; }
+    // Keep mapped drive metadata in sync with HKCU\Network, including when all mappings are removed.
+    settings.mapped_network_drives = crate::settings::detect_mapped_drives();
     crate::settings::save(&settings)?;
     prune_snapshots(settings.snapshot_retention);
     Ok(settings)

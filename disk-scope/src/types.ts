@@ -167,3 +167,15 @@ export interface ScheduleConfig {
   weekday?: number
   dayOfMonth?: number
 }
+
+export interface InstalledApp {
+  id: string
+  name: string
+  version: string
+  publisher: string
+  installDate: string
+  installLocation: string
+  estimatedSize: number
+  source: string
+  hasUninstaller: boolean
+}
