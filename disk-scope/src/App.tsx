@@ -617,7 +617,7 @@ export default function App() {
         <div className="brand">
           <span className="brand-mark">DS</span>
           <span className="brand-name">DiskScope</span>
-          <span className="brand-tag">v0.0.1</span>
+          <span className="brand-tag">v0.0.2</span>
         </div>
         <select className="drive-select" value={drive} onChange={(e) => switchDrive(e.target.value)} disabled={scanning || drivesLoading}>
           {drives.length === 0 && <option value="">{drivesLoading ? t('nav.detectingDrives') : t('nav.noDrive')}</option>}

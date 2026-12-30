@@ -5,7 +5,7 @@ Licensed under the MIT License (see LICENSE).
 
 # DiskScope · Visual Disk Space Analyzer
 
-[![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.2-blue.svg)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4.svg)](./README.md)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%2B%20Tauri%202%20%2B%20React-orange.svg)](./disk-scope)
@@ -20,7 +20,7 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ## ✨ Why DiskScope
 
-| Capability | DiskScope 0.0.1 |
+| Capability | DiskScope 0.0.2 |
 |---|---|
 | **Scan speed** | Direct NTFS `$MFT` parsing (`FSCTL_GET_NTFS_VOLUME_DATA`, batched MFT records, USA fixup) — ~seconds for 410k files as admin; automatic graceful fallback to recursive traversal under standard privileges |
 | **UAC experience** | Launching **never prompts UAC**; clicking *Scan* silently checks privileges and requests elevation once only when needed, then resumes scanning automatically; scans support pause / resume / cancel |
@@ -65,7 +65,7 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ## 📦 Direct Download (No Build Needed)
 
-Download from the [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) (Windows 10/11 x64):
+Currently published download: [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) (Windows 10/11 x64). Local builds are at v0.0.2; the v0.0.2 Release assets will replace this table when published.
 
 | Asset | Size | SHA-256 |
 |---|---|---|
@@ -166,8 +166,9 @@ The search panel validates syntax live: on error it shows a clear message and st
 
 ## 🗺 Roadmap
 
-- **v0.0.1 (current)**: MFT fast scan, three views, Everything-style search, Recycle Bin cleanup, SHA-256 dedupe, report center, snapshots / trends / scheduling, 10-language UI
-- **v0.1.0**: Drag-and-drop folder scan, EFU/JSON export, keyboard shortcut system, light theme
+- **v0.0.2 (current)**: installed applications & Windows uninstall handoff, block-style treemap, multi-volume strip, pause/resume, configurable double-click action, EFU/JSON export, mapped network drive recovery, async IPC & event permissions, bottom layout hardening, 10-language UI
+- **v0.0.1**: MFT fast scan, three views, Everything-style search, Recycle Bin cleanup, SHA-256 dedupe, report center, snapshots / trends / scheduling
+- **v0.1.0**: Drag-and-drop folder scan, keyboard shortcut system, incremental scan acceleration
 - **v0.2.0**: Cross-platform scanner backends (macOS / Linux), space-over-time machine, folder rule engine
 - **v1.0.0**: Pluggable views & report templates, stable plugin API, complete automated test matrix
 
@@ -175,7 +176,7 @@ The search panel validates syntax live: on error it shows a clear message and st
 
 ## 🤝 Build DiskScope With Us
 
-This is **v0.0.1 — the very first release**. There is plenty left to shape. Whether you write Rust systems code, craft React UIs, design interfaces, or simply have a "this felt awkward when I used it" note — **you are welcome here** 🌱
+This is **v0.0.2 — still early days**. There is plenty left to shape. Whether you write Rust systems code, craft React UIs, design interfaces, or simply have a "this felt awkward when I used it" note — **you are welcome here** 🌱
 
 ### Good First Issues
 

@@ -3,7 +3,7 @@ Copyright (c) 2026 Asky Zheng. All rights reserved.
 Licensed under the MIT License (see LICENSE).
 -->
 
-# DiskScope Application Sources (v0.0.1)
+# DiskScope Application Sources (v0.0.2)
 
 > Project overview, features, contribution invitation, and license are in the repository root: [README.md](../README.md)
 
