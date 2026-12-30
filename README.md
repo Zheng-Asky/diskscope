@@ -65,13 +65,13 @@ It is a **fully open-source, ad-free, unbundled, auditable** Windows desktop app
 
 ## 📦 Direct Download (No Build Needed)
 
-Currently published download: [v0.0.1 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.1) (Windows 10/11 x64). Local builds are at v0.0.2; the v0.0.2 Release assets will replace this table when published.
+Download from the [v0.0.2 Release](https://github.com/Zheng-Asky/diskscope/releases/tag/v0.0.2) (Windows 10/11 x64):
 
 | Asset | Size | SHA-256 |
 |---|---|---|
-| [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope.exe) (portable) | 9.1 MB | `1f3f675f0423be33c38cf3cec94372d42cf556d44a4f65d537101cf5ddbc2ca0` |
-| [DiskScope_0.0.1_x64-setup.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope_0.0.1_x64-setup.exe) (NSIS installer) | 2.2 MB | `60b10695de26ec134b55259198b1be0eff48aec9f02aba31389003c53641a586` |
-| [DiskScope_0.0.1_x64_en-US.msi](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.1/DiskScope_0.0.1_x64_en-US.msi) (MSI installer) | 3.2 MB | `6b9cda0280b0446985cddd171d8aff97469895fe5a597074b9eebe807a29cc65` |
+| [DiskScope.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.2/DiskScope.exe) (portable) | 10.2 MB | `249f75a928bbbd29980cda9d1755d55b2ac82ecd5734a9556d55e4e91ba0b7e3` |
+| [DiskScope_0.0.2_x64-setup.exe](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.2/DiskScope_0.0.2_x64-setup.exe) (NSIS installer) | 2.3 MB | `46bd941811d3e7bd50135e0d42592e7f61045ece7e9b2f363de928750cd6be22` |
+| [DiskScope_0.0.2_x64_en-US.msi](https://github.com/Zheng-Asky/diskscope/releases/download/v0.0.2/DiskScope_0.0.2_x64_en-US.msi) (MSI installer) | 3.5 MB | `a2bb52167e884cf483b744f37f8d5c5686393b5ee9e4da76fe25ea70faeef609` |
 
 Double-click to run — no Rust or Node.js installation required. No UAC prompt on launch; elevation is requested only when you click **Scan**.
 
