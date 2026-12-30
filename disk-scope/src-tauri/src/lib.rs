@@ -16,12 +16,17 @@ mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(pending_scan: Option<String>) {
+    // Capture validity before moving pending_scan into Tauri state; the setup closure
+    // must be 'static and cannot borrow the local option.
+    let elevated_scan = pending_scan.is_some();
     tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             crate::settings::apply(&crate::settings::load());
             commands::restore_schedule(app.handle().clone());
             commands::debug_log("app setup ok");
-            if std::env::args().any(|a| a == "--scan") {
+            // Only confirm readiness when --scan actually carried a valid drive;
+            // otherwise the waiting standard-privilege process would exit with no scan scheduled.
+            if elevated_scan {
                 commands::write_elevated_ready();
             }
             Ok(())

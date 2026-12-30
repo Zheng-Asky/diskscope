@@ -26,7 +26,9 @@ fn bus_name(code: i32) -> &'static str {
 fn cstr(buf: &[u8], offset: u32) -> String {
     if offset == 0 { return String::new() }
     let start = offset as usize;
-    if start >= buf.len() { return String::new() }
+    // STORAGE_DEVICE_DESCRIPTOR strings start after the 36-byte fixed header;
+    // a smaller offset would point into header fields and produce garbage strings.
+    if start < 36 || start >= buf.len() { return String::new() }
     let end = buf[start..].iter().position(|&b| b == 0).map(|p| start + p).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[start..end]).trim().to_string()
 }

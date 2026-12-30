@@ -77,7 +77,7 @@ export default function InsightPanel({ selected, result, agingDays = 180, health
           {dups.map((g) => (
             <div className="mini-row" key={g.hash} title={g.files.join('\n')}>
               <i className="dot c-series-6" />
-              <span className="mini-name">{g.files[0].split('\\').pop()}</span>
+              <span className="mini-name">{g.files[0]?.split('\\').pop() || t('gov.dup')}</span>
               <span className="mini-size">×{g.files.length} · {formatBytes(g.size)}</span>
             </div>
           ))}

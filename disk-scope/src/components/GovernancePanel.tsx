@@ -115,7 +115,7 @@ export default function GovernancePanel({ result, index, tempExtensions, onClose
               {activeDups.map((g) => (
                 <div key={g.hash} className="gov-dup-group">
                   <div className="gov-group-head">
-                    <span className="gov-group-name">{g.files[0].split('\\').pop()}</span>
+                    <span className="gov-group-name">{g.files[0]?.split('\\').pop() || t('gov.dup')}</span>
                     <span className="gov-group-size">{formatBytes(g.size)} × {g.files.length}</span>
                     <span className="gov-group-gain">{t('gov.reclaimable', { size: formatBytes(g.size * (g.files.length - 1)) })}</span>
                   </div>

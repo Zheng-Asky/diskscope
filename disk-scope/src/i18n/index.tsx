@@ -47,7 +47,7 @@ const STORAGE_KEY = 'diskscope.locale'
 export function detectLocale(): Locale {
   try {
     const saved = localStorage.getItem(STORAGE_KEY) as Locale | null
-    if (saved && saved in DICTIONARIES) return saved
+    if (saved && Object.prototype.hasOwnProperty.call(DICTIONARIES, saved)) return saved
   } catch { /* ignore when storage is unavailable */ }
   const nav = (typeof navigator !== 'undefined' ? navigator.language : '') || ''
   const lower = nav.toLowerCase()

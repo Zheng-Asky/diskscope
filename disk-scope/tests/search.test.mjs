@@ -194,6 +194,12 @@ check('Overly long regex reports syntax error', S.checkQuerySyntax('regex:' + 'a
 check('Too many wildcards reports syntax error', S.checkQuerySyntax('*a'.repeat(40)) !== null, true)
 check('Collapsed consecutive wildcards remain valid', S.checkQuerySyntax('***report***') === null, true)
 check('Relative duration query compiles', S.checkQuerySyntax('dm:2hours') === null, true)
+check('Prototype property names do not break query compilation',
+  ['size:constructor', 'dm:toString', 'type:__proto__', 'constructor:foo'].map((q) => S.checkQuerySyntax(q)),
+  [null, null, null, null])
+check('Prototype property names match nothing',
+  ['size:constructor', 'dm:toString', 'type:__proto__'].map((q) => S.searchIndex(index, c(q)).length),
+  [0, 0, 0])
 check('Virtual aggregation nodes are excluded by criteria', S.matchNode(n('Other 3 items', 'c:\\data\\__others__', 0, now, 'virtual'), c('size:>=0')), false)
 
 // === Phase 2: real last-access time (da:) distinct from modified time (dm:) ===

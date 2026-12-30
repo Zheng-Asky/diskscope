@@ -12,6 +12,11 @@ All notable changes to DiskScope are documented here. Format follows [Keep a Cha
 ### Fixed
 - **Duplicate cleanup keeper safety**: `duplicateCleanupPaths` now compares keeper and candidate paths case-insensitively (Windows paths are case-insensitive) and skips a group entirely when no keeper is chosen, preventing accidental deletion of the retained copy.
 - **Report blob leak**: closing the Report Center now revokes any pending download blob URLs, not only their timers.
+- **Elevated readiness handshake**: `elevated-ready` is written only when `--scan` carried a valid drive letter, so an invalid argument can no longer cause the standard-privilege process to exit without a scan.
+- **Corrupt duplicate groups**: Insight and Governance views guard against empty `files` arrays in loaded snapshots instead of crashing on `files[0]`.
+- **Query prototype-key safety**: `size:`, `dm:`, `type:` and macro lookups use own-property checks so terms like `constructor` or `__proto__` produce clean empty results rather than `TypeError`.
+- **HTML report class safety**: diff badge class lookup uses own-property checks against prototype keys.
+- **Locale storage safety**: `detectLocale` validates the saved locale with an own-property check so tampered `localStorage` values cannot select a prototype key.
 
 ### Optimized
 - **Batch cleanup safety cache**: `cleanup()` shares one reparse-prefix `RiskCache` across the entire batch instead of creating a new one per path, eliminating repeated `symlink_metadata` syscalls; `resolved_final_path` starts with a 4 KiB buffer and grows only when needed.
@@ -21,6 +26,9 @@ All notable changes to DiskScope are documented here. Format follows [Keep a Cha
 - **Snapshot diff**: iterates both node maps directly instead of building and sorting a merged key vector for every node.
 - **Recursive traversal**: fast atomic pause check avoids a mutex lock per entry, and file category is computed once per file instead of twice.
 - **Diagnostics & search cache**: `debug_log` creates its directory once; compiled-query LRU refreshes TTL on hits.
+- **Parallel scan event subscription**: the four Tauri event listeners are subscribed in parallel (3s total fallback instead of up to 12s), and subscriptions that resolve after a timeout are released immediately.
+- **Disk health descriptor bounds**: string offsets in `STORAGE_DEVICE_DESCRIPTOR` must lie past the 36-byte header.
+- **Hash dedupe authorization cache**: batch hash dedupe shares one reparse-prefix `RiskCache` across all candidate paths.
 
 ## [0.0.1] - 2026-12-25
 

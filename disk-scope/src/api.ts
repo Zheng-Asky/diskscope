@@ -168,21 +168,28 @@ export const api = {
           (e) => { window.clearTimeout(timer); reject(e) })
       })
     trace('start')
-    let unProgress: (() => void) | undefined
-    let unDone: (() => void) | undefined
-    let unCancel: (() => void) | undefined
-    let unFailed: (() => void) | undefined
+    const unsubs: (() => void)[] = []
+    let settled = false
     let listenersReady = false
     try {
       const { listen } = await withTimeout(import('@tauri-apps/api/event'), 3000, 'event module')
       trace('event module loaded')
+      // Subscribe to all four events in parallel so a stalled event channel falls back
+      // within 3s instead of up to 4 * 3s; late-arriving subscriptions are released too.
+      const subscribe = <T,>(event: string, handler: (e: { payload: T }) => void, label: string): Promise<() => void> => {
+        const p = listen<T>(event, handler)
+        void p.then((u) => { if (settled) u(); else unsubs.push(u) }, () => {})
+        return withTimeout(p, 3000, label)
+      }
       const waitListeners = new Promise<ScanResult>((resolve, reject) => {
         void (async () => {
-          unProgress = await withTimeout(listen<{ drive: string; phase: string; files: number; bytes: number; elapsedMs: number }>(
-            'scan-progress', (e) => onProgress?.(e.payload)), 3000, 'listen progress')
-          unCancel = await withTimeout(listen('scan-cancelled', () => reject(new Error('SCAN_CANCELLED'))), 3000, 'listen cancel')
-          unFailed = await withTimeout(listen<{ message: string }>('scan-failed', (e) => reject(new Error(e.payload.message))), 3000, 'listen failed')
-          unDone = await withTimeout(listen<ScanResult>('scan-complete', (e) => resolve(e.payload)), 3000, 'listen complete')
+          await Promise.all([
+            subscribe<{ drive: string; phase: string; files: number; bytes: number; elapsedMs: number }>(
+              'scan-progress', (e) => onProgress?.(e.payload), 'listen progress'),
+            subscribe<void>('scan-cancelled', () => reject(new Error('SCAN_CANCELLED')), 'listen cancel'),
+            subscribe<{ message: string }>('scan-failed', (e) => reject(new Error(e.payload.message)), 'listen failed'),
+            subscribe<ScanResult>('scan-complete', (e) => resolve(e.payload), 'listen complete'),
+          ])
           listenersReady = true
           trace('listeners ready; invoking scan_drive_async')
           await invoke('scan_drive_async', { drive })
@@ -199,7 +206,8 @@ export const api = {
       if ((e as Error).message === 'SCAN_CANCELLED') onCancelled?.()
       throw e
     } finally {
-      unProgress?.(); unDone?.(); unCancel?.(); unFailed?.()
+      settled = true
+      for (const u of unsubs) u()
     }
   },
 

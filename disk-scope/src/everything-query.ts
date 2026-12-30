@@ -157,6 +157,10 @@ function wildcardRegex(p: string, whole: boolean, caseSensitive: boolean, pathMo
   return new RegExp(out, caseSensitive ? '' : 'i')
 }
 
+function hasOwn(o: object, k: string): boolean {
+  return Object.prototype.hasOwnProperty.call(o, k)
+}
+
 // ===== Size parsing =====
 const SIZE_UNITS: Record<string, number> = {
   b: 1, k: 1024, kb: 1024, m: 1024 ** 2, mb: 1024 ** 2,
@@ -179,7 +183,7 @@ function parseSizeVal(v: string): number {
 }
 function sizePredicate(val: string): (e: IndexEntry) => boolean {
   const v = val.trim().toLowerCase()
-  if (v in SIZE_CONST) {
+  if (hasOwn(SIZE_CONST, v)) {
     const [lo, hi] = SIZE_CONST[v]
     return (e) => e.node.total >= lo && e.node.total <= hi
   }
@@ -243,7 +247,7 @@ function parseDateVal(v: string): number {
     }
     return d.getTime()
   }
-  if (s in MONTHS) return new Date(now.getFullYear(), MONTHS[s], 1).getTime()
+  if (hasOwn(MONTHS, s)) return new Date(now.getFullYear(), MONTHS[s], 1).getTime()
   const rel = s.match(/^(\d+)\s*(day|week|month|year)s?$/)
   if (rel) {
     const n = parseInt(rel[1])
@@ -458,7 +462,8 @@ function compileTerm(word: string, quoted: boolean, defaultPathMode = false): Co
         case 'da': case 'dateaccessed': test = datePredicate(v, 'atime'); cost = COST.date; break
         case 'owner': test = ownerPredicate(v); cost = COST.date; break
         case 'type': {
-          const cats = TYPE_MACROS[v.toLowerCase()]
+          const key = v.toLowerCase()
+          const cats = hasOwn(TYPE_MACROS, key) ? TYPE_MACROS[key] : undefined
           test = cats ? (e) => cats.includes(e.node.category) : () => false
           break
         }
@@ -528,7 +533,7 @@ function compileTerm(word: string, quoted: boolean, defaultPathMode = false): Co
       if (k === 'exe' || k === 'executable') {
         return pred((e) => e.node.type === 'file' && fileExt(e.node.name) === 'exe', COST.cheap)
       }
-      const macroCats = TYPE_MACROS[k]
+      const macroCats = hasOwn(TYPE_MACROS, k) ? TYPE_MACROS[k] : undefined
       if (macroCats) return pred((e) => macroCats.includes(e.node.category), COST.cheap)
     }
   }

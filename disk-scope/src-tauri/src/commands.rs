@@ -30,9 +30,13 @@ pub(crate) fn authorize_drive(drive: &str) {
 }
 
 pub(crate) fn is_authorized_file(path: &str) -> bool {
+    is_authorized_file_cached(path, &mut crate::cleanup::RiskCache::new())
+}
+
+pub(crate) fn is_authorized_file_cached(path: &str, cache: &mut crate::cleanup::RiskCache) -> bool {
     // Reuse the cleanup safety boundary: normalized local path, no protected system
     // directories, no junction/symlink components, no 8.3 short-name aliases.
-    let safe = match crate::cleanup::is_safe_to_delete(path) {
+    let safe = match crate::cleanup::is_safe_to_delete_cached(path, cache) {
         Ok(p) => p,
         Err(_) => return false,
     };
@@ -866,8 +870,9 @@ pub async fn check_risk_batch(paths: Vec<String>) -> Vec<String> {
 pub async fn hash_duplicates(candidates: Vec<DuplicateGroup>) -> crate::hash::HashResult {
     tauri::async_runtime::spawn_blocking(move || {
         // Only hash files under drives that were actually scanned and pass the safety boundary.
+        let mut risk_cache = crate::cleanup::RiskCache::new();
         let filtered: Vec<DuplicateGroup> = candidates.into_iter().take(5_000).filter_map(|mut g| {
-            g.files.retain(|p| is_authorized_file(p));
+            g.files.retain(|p| is_authorized_file_cached(p, &mut risk_cache));
             if g.files.len() >= 2 { Some(g) } else { None }
         }).collect();
         crate::hash::hash_duplicates(filtered)
